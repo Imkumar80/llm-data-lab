@@ -2,6 +2,10 @@
 
 The maintained package is intentionally small. `pipeline.py` owns streaming JSONL validation, cleaning, exact deduplication, filtering, deterministic splitting, corpus statistics, checksums, and run manifests. `token_stats.py` adds tokenizer-aware corpus diagnostics without importing Transformers unless the caller asks to load a tokenizer by name. `leakage.py` compares exact text across named splits and does not return document contents. `adapters/cpt.py`, `adapters/sft.py`, and `adapters/dpo.py` validate and export task-specific data but do not own training. `cli.py` exposes the same operations. GPU training and TRL integrations live only in examples.
 
+## Optional trajectory ingestion
+
+`trajectories/` converts agent traces to a canonical Parquet catalog and is installed with `llm-data-lab[trajectories]`. The CLI imports it only when `ingest` runs, so the core keeps zero runtime dependencies. An adapter in `trajectories/adapters/` maps source fields; `ingest.py` then scrubs the text, computes hashes and signals, and writes the catalog, in that order, so hashes never derive from a redacted secret. `schema.py` guarantees that `PENDING`, `VOID`, `INFRA`, and `STALE` trajectories have no reward. Errors name the record without quoting it, and a failed run leaves any existing output untouched. See [ADR 0004](adr/0004-agent-trajectory-schema-and-verdicts.md) and the [canonical schema](specs/CANONICAL_SCHEMA.md).
+
 ## Optional tokenizer support
 
 The mandatory package has no runtime dependencies. Install `llm-data-lab[transformers]` only when using the CLI's `stats --tokenizer NAME_OR_PATH` form. Python callers may pass a tokenizer object directly and avoid Transformers entirely. Token counts omit special tokens by default. Empty or whitespace-only records count as zero and are not passed to the tokenizer. A tokenizer exception is raised as a record-numbered `RuntimeError`; malformed text fields are rejected with a `TypeError`.

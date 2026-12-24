@@ -36,6 +36,7 @@ Each step reads and writes JSONL so intermediate data stays inspectable. Reports
 | Clean, deduplicate, filter, and split a corpus | [Prepare and inspect a corpus](#prepare-and-inspect-a-corpus) |
 | Measure tokens using a tokenizer | [Tokenizer-aware statistics](#tokenizer-aware-statistics) |
 | Export CPT, SFT, or DPO training examples | [Prepare training data](#prepare-training-data) |
+| Turn raw agent traces into a scrubbed Parquet catalog | [Ingest agent traces](#ingest-agent-traces) |
 | Understand input/output fields and report contracts | [Data schemas](docs/data_schemas.md) |
 | Understand package boundaries | [Architecture](docs/architecture.md) |
 | Reproduce the public data-quality experiment | [AG News ablation](docs/ag_news_ablation_report.md) |
@@ -123,6 +124,25 @@ llm-data-lab dpo-overlap --split train=data/dpo_train.jsonl --split validation=d
 
 See [data schemas and report contracts](docs/data_schemas.md) for fields, overflow behavior, and Python examples. Optional [TRL handoff examples](examples/trl_integrations/README.md) show how to pass prepared data to existing SFT and DPO trainers. The pinned [CPT smoke example](examples/cpt_smoke/README.md) is an opt-in GPU integration run, not a required install or unit test.
 
+## Ingest agent traces
+
+`ingest` converts OpenAI or Anthropic tool-call conversations (JSONL, one object with a `messages` list per line) into a canonical Parquet catalog. It needs an optional extra:
+
+```bash
+python -m pip install -e ".[trajectories]"
+llm-data-lab ingest tests/fixtures/sample_traces.jsonl --adapter openai_jsonl -o data/catalog.parquet
+```
+
+Each trajectory gets a verdict (`GENUINE_PASS`, `GENUINE_FAIL`, `PENDING`, `VOID`, `INFRA`, or `STALE`), deterministic hashes, and signals such as invalid tool arguments, undeclared tools, and environment errors. Source verdicts are kept, and a missing verdict becomes `PENDING`.
+
+`--scrub` controls secrets, emails, and phone numbers found in raw, URL-encoded, or base64 text:
+
+- `redact` (default): replace each finding with `[REDACTED:<TYPE>]`.
+- `quarantine`: mark the trajectory `VOID`. **The original text, including the secret, stays in the catalog.**
+- `off`: do not scan.
+
+Scrubbing matches known patterns and is best effort. Trajectory IDs, tool names, and tool-call IDs are not scanned. Review a catalog before sharing it. Curation, deduplication, and training exports for trajectories are [planned](docs/BUILD_PLAN.md), not implemented. See the [schema](docs/specs/CANONICAL_SCHEMA.md) for field definitions.
+
 ## Split overlap checks
 
 `overlap` compares exact text across two or more named splits and reports overlap counts and affected split names, never raw documents. Choose one of these explicit policies:
@@ -147,6 +167,7 @@ Implemented today:
 - Streaming JSONL validation, conservative text cleanup, exact deduplication, configurable filtering, and deterministic splitting.
 - Corpus statistics, optional tokenizer-aware token counts, exact split-overlap checks, checksums, and manifests.
 - Preparation-only CPT, SFT, and DPO adapters with synthetic offline tests.
+- Optional agent-trace ingestion with secret scrubbing and a Parquet catalog.
 - A pinned public-data ablation and optional examples for handing prepared data to existing trainers.
 
 The next milestone is a small, reproducible CPT training integration run. It is documented in the [CPT smoke example](examples/cpt_smoke/README.md), but requires the optional training dependencies and a compatible GPU. SFT and DPO trainer integrations remain examples; there is no custom training loop, orchestration service, dashboard, distributed-training support, or RLHF implementation in the core.
