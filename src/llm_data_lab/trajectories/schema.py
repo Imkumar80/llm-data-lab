@@ -1,0 +1,195 @@
+"""Canonical trajectory models, deterministic hashes, and signals."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from enum import Enum
+from typing import Any, Literal
+
+from blake3 import blake3
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+HASH_LENGTH = 32
+
+
+class Verdict(str, Enum):
+    GENUINE_PASS = "GENUINE_PASS"
+    GENUINE_FAIL = "GENUINE_FAIL"
+    PENDING = "PENDING"
+    VOID = "VOID"
+    INFRA = "INFRA"
+    STALE = "STALE"
+
+
+QUARANTINED_VERDICTS = frozenset(
+    {Verdict.PENDING, Verdict.VOID, Verdict.INFRA, Verdict.STALE}
+)
+
+
+class _Model(BaseModel):
+    # Validation errors must never echo trace contents.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, validate_assignment=True)
+
+
+class ToolCall(_Model):
+    id: str
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    valid_schema: bool = True
+    # Original text, kept only when the arguments are not a JSON object.
+    raw_arguments: str | None = None
+
+
+class Step(_Model):
+    idx: int
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str | None = None
+    thinking: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    tool_call_id: str | None = None
+    loss_mask: Literal[0, 1] = 1
+    latency_ms: int | None = None
+
+
+class TrajectorySignals(_Model):
+    schema_valid: bool = True
+    tool_compliant: bool = True
+    has_env_error: bool = False
+    has_secret_leak: bool = False
+    has_recovery: bool = False
+    turn_count: int = 0
+    action_skeleton_hash: str = ""
+
+
+class Trajectory(_Model):
+    trajectory_id: str
+    source: str
+    task_hash: str = ""
+    declared_tools: list[str] = Field(default_factory=list)
+    steps: list[Step] = Field(default_factory=list)
+    verdict: Verdict = Verdict.PENDING
+    reward: float | None = Field(default=None, allow_inf_nan=False)
+    signals: TrajectorySignals = Field(default_factory=TrajectorySignals)
+    rejection_reasons: list[str] = Field(default_factory=list)
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_quarantine_reward_none(self) -> Trajectory:
+        if self.verdict in QUARANTINED_VERDICTS:
+            # Write through __dict__: normal assignment would re-enter this validator.
+            self.__dict__["reward"] = None
+        return self
+
+    def model_copy(
+        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+    ) -> Trajectory:
+        """Copy, validating updates (Pydantic's own ``update`` skips validation)."""
+        copied = super().model_copy(deep=deep)
+        # Apply the verdict first so a reward supplied with it is kept.
+        for name, value in sorted((update or {}).items(), key=lambda item: item[0] != "verdict"):
+            setattr(copied, name, value)
+        return copied
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _digest(text: str) -> str:
+    return blake3(text.encode("utf-8")).hexdigest()[:HASH_LENGTH]
+
+
+def compute_task_hash(steps: list[Step]) -> str:
+    """Hash the first user message, or return "" when it has no text.
+
+    An empty value means "unknown task"; such trajectories must not be grouped.
+    """
+    for step in steps:
+        if step.role == "user":
+            normalized = " ".join((step.content or "").split()).lower()
+            return _digest(normalized) if normalized else ""
+    return ""
+
+
+def compute_action_skeleton_hash(task_hash: str, steps: list[Step]) -> str:
+    calls = [
+        [call.name, call.arguments]
+        if call.raw_arguments is None
+        else [call.name, None, call.raw_arguments]
+        for step in steps
+        for call in step.tool_calls
+    ]
+    return _digest(f"{task_hash}|{canonical_json(calls)}")
+
+
+ENV_ERROR_RE = re.compile(
+    r"""
+    \b(?:HTTP(?:/\d(?:\.\d)?)?|status(?:[ _-]?code)?|error(?:[ _-]?code)?)
+        ["']?\s*[:=]?\s*["']?(?:429|5\d\d)\b
+    | \b429\s+Too\s+Many\s+Requests | \btoo\s+many\s+requests\b
+    | \b(?:500\s+)?internal\s+server\s+error\b
+    | \b(?:502\s+)?bad\s+gateway\b
+    | \b503\s+service\s+unavailable\b | \bservice\s+(?:is\s+)?temporarily\s+unavailable\b
+    | \bgateway\s+time-?out\b
+    | captcha
+    | \btimed\s+out\b | \btimeout\s*(?:error|expired|exceeded)\b | \bETIMEDOUT\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+TOOL_ERROR_RE = re.compile(
+    r"\s*(?:\w*(?:error|exception)\b|traceback \(most recent call last\))", re.IGNORECASE
+)
+
+
+def _is_tool_compliant(trajectory: Trajectory) -> bool:
+    declared = set(trajectory.declared_tools)
+    unanswered: set[str] = set()
+    for step in trajectory.steps:
+        for call in step.tool_calls:
+            if declared and call.name not in declared:
+                return False
+            if not call.id or call.id in unanswered:
+                return False
+            unanswered.add(call.id)
+        if step.role == "tool":
+            if step.tool_call_id not in unanswered:
+                return False
+            unanswered.remove(step.tool_call_id)
+    return not unanswered
+
+
+def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
+    """Derive signals from the steps, keeping the scrubber's secret-leak flag."""
+    metadata = trajectory.extra.get("step_metadata", {})
+    has_env_error = has_recovery = failed_before = False
+    for step in trajectory.steps:
+        if step.role != "tool":
+            continue
+        content = step.content or ""
+        env_error = bool(ENV_ERROR_RE.search(content))
+        flagged = metadata.get(str(step.idx), {}).get("is_error") is True
+        if env_error or flagged or TOOL_ERROR_RE.match(content):
+            failed_before = True
+        elif failed_before:
+            has_recovery = True
+        has_env_error = has_env_error or env_error
+    return TrajectorySignals(
+        schema_valid=all(c.valid_schema for s in trajectory.steps for c in s.tool_calls),
+        tool_compliant=_is_tool_compliant(trajectory),
+        has_env_error=has_env_error,
+        has_secret_leak=trajectory.signals.has_secret_leak,
+        has_recovery=has_recovery,
+        turn_count=sum(step.role != "system" for step in trajectory.steps),
+        action_skeleton_hash=compute_action_skeleton_hash(
+            trajectory.task_hash, trajectory.steps
+        ),
+    )
+
+
+def finalize_trajectory(trajectory: Trajectory) -> Trajectory:
+    """Fill in hashes and signals. Call this after scrubbing."""
+    trajectory.task_hash = compute_task_hash(trajectory.steps)
+    trajectory.signals = compute_signals(trajectory)
+    return trajectory

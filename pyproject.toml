@@ -15,6 +15,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 transformers = ["transformers>=4.44"]
+trajectories = ["blake3>=0.4", "pyarrow>=16.0", "pydantic>=2.7"]
 training = [
   "accelerate>=1.0,<2",
   "datasets>=3.0,<5",

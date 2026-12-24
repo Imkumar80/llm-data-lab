@@ -20,6 +20,7 @@ from llm_data_lab.pipeline import (
     write_run_manifest,
 )
 from llm_data_lab.token_stats import _load_tokenizer, token_stats
+from llm_data_lab.trajectories import ADAPTER_NAMES, OPTIONAL_DEPENDENCIES, SCRUB_MODES
 
 
 def _print_report(report: dict[str, Any], output: str | None = None) -> None:
@@ -29,6 +30,22 @@ def _print_report(report: dict[str, Any], output: str | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
+
+
+def _ingest(args: argparse.Namespace) -> dict[str, Any]:
+    try:
+        from llm_data_lab.trajectories.ingest import ingest_traces
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").partition(".")[0] not in OPTIONAL_DEPENDENCIES:
+            raise
+        raise SystemExit(
+            "The ingest command needs optional dependencies. Install them with: "
+            'python -m pip install -e ".[trajectories]"'
+        ) from None
+    try:
+        return ingest_traces(args.input, args.output, adapter=args.adapter, scrub=args.scrub)
+    except (OSError, TypeError, ValueError) as exc:
+        raise SystemExit(f"ingest failed: {exc}") from None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -149,6 +166,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--normalization", choices=NORMALIZATION_POLICIES, default="exact"
     )
     dpo_overlap.add_argument("--output", default=None)
+
+    ingest = commands.add_parser(
+        "ingest",
+        help="Convert agent traces to a scrubbed Parquet catalog (requires [trajectories]).",
+    )
+    ingest.add_argument("input", help="Path to the raw trace file.")
+    ingest.add_argument("--adapter", choices=ADAPTER_NAMES, required=True)
+    ingest.add_argument("-o", "--output", required=True, help="Parquet catalog to write.")
+    ingest.add_argument(
+        "--scrub",
+        choices=SCRUB_MODES,
+        default="redact",
+        help="Redact secrets and PII, mark affected traces VOID (text is kept), or skip scanning.",
+    )
 
     manifest = commands.add_parser(
         "manifest",
@@ -277,6 +308,8 @@ def main() -> None:
                 raise SystemExit(f"Duplicate split name {name!r}")
             splits[name] = path
         _print_report(check_dpo_split_overlap(splits, normalization=args.normalization), args.output)
+    elif args.command == "ingest":
+        _print_report(_ingest(args))
     elif args.command in {"manifest", "run-manifest", "experiment-manifest"}:
         report = write_run_manifest(
             args.output,
