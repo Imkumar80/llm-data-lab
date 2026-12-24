@@ -17,5 +17,6 @@ This directory keeps the reasoning behind choices that affect the project struct
 | [0001](0001-record-decisions-in-the-repository.md) | Keep decisions in version-controlled Markdown | Accepted | 2026-10-24 |
 | [0002](0002-keep-model-runtimes-out-of-the-data-core.md) | Keep model runtimes out of the data-preparation core | Accepted | 2026-10-24 |
 | [0003](0003-use-a-pinned-ag-news-slice-for-the-first-public-ablation.md) | Use a pinned AG News slice for the first public-data ablation | Accepted | 2026-10-24 |
+| [0004](0004-agent-trajectory-schema-and-verdicts.md) | Use a canonical agent-trajectory schema with six verdicts | Accepted | 2026-12-04 |
 
 The record format follows the small, per-decision Markdown approach described by the [Architecture Decision Record project](https://github.com/architecture-decision-record/architecture-decision-record). This repository uses its own concise template and conventions.
