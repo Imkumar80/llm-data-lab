@@ -143,6 +143,17 @@ TOOL_ERROR_RE = re.compile(
 )
 
 
+def observation_failed(trajectory: Trajectory, step: Step) -> bool:
+    """Whether a tool observation reports an error."""
+    content = step.content or ""
+    metadata = trajectory.extra.get("step_metadata", {}).get(str(step.idx), {})
+    return bool(
+        metadata.get("is_error") is True
+        or ENV_ERROR_RE.search(content)
+        or TOOL_ERROR_RE.match(content)
+    )
+
+
 def _is_tool_compliant(trajectory: Trajectory) -> bool:
     declared = set(trajectory.declared_tools)
     unanswered: set[str] = set()
@@ -162,19 +173,15 @@ def _is_tool_compliant(trajectory: Trajectory) -> bool:
 
 def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
     """Derive signals from the steps, keeping the scrubber's secret-leak flag."""
-    metadata = trajectory.extra.get("step_metadata", {})
     has_env_error = has_recovery = failed_before = False
     for step in trajectory.steps:
         if step.role != "tool":
             continue
-        content = step.content or ""
-        env_error = bool(ENV_ERROR_RE.search(content))
-        flagged = metadata.get(str(step.idx), {}).get("is_error") is True
-        if env_error or flagged or TOOL_ERROR_RE.match(content):
+        if observation_failed(trajectory, step):
             failed_before = True
         elif failed_before:
             has_recovery = True
-        has_env_error = has_env_error or env_error
+        has_env_error = has_env_error or bool(ENV_ERROR_RE.search(step.content or ""))
     return TrajectorySignals(
         schema_valid=all(c.valid_schema for s in trajectory.steps for c in s.tool_calls),
         tool_compliant=_is_tool_compliant(trajectory),

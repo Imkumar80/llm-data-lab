@@ -12,7 +12,7 @@ def test_missing_optional_dependencies_give_install_message(tmp_path):
     """Core commands must work, and ingest must explain itself, without the extra."""
     script = (
         "import sys\n"
-        "for name in ('pydantic', 'blake3', 'pyarrow'): sys.modules[name] = None\n"
+        "for name in ('pydantic', 'blake3', 'pyarrow', 'yaml', 'cel'): sys.modules[name] = None\n"
         "from llm_data_lab import cli\n"
         "cli.main()\n"
     )
@@ -25,10 +25,15 @@ def test_missing_optional_dependencies_give_install_message(tmp_path):
         )
 
     assert run("stats", "--input", source).returncode == 0
-    result = run("ingest", source, "--adapter", "openai_jsonl", "-o", tmp_path / "x.parquet")
-    assert result.returncode == 1
-    assert "[trajectories]" in result.stderr
-    assert "Traceback" not in result.stderr
+    for command in (
+        ("ingest", source, "--adapter", "openai_jsonl", "-o", tmp_path / "x.parquet"),
+        ("curate", source, "-c", source, "-o", tmp_path / "out"),
+    ):
+        result = run(*command)
+        assert result.returncode == 1
+        assert f"The {command[0]} command needs optional dependencies" in result.stderr
+        assert "[trajectories]" in result.stderr
+        assert "Traceback" not in result.stderr
 
 
 for module in ("pydantic", "blake3", "pyarrow"):

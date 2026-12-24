@@ -1,0 +1,35 @@
+version: 1
+
+rules:
+  quarantine_if:            # evaluated in order; the first match sets the verdict
+    - name: infra_failure
+      cel: "signals.has_env_error == true"
+      set_verdict: INFRA
+    - name: broken_schema_or_tools
+      cel: "signals.schema_valid == false || signals.tool_compliant == false"
+      set_verdict: VOID
+    - name: too_few_turns
+      cel: "signals.turn_count < 3"
+      set_verdict: VOID
+
+dedup:                      # only compares trajectories with the same verdict
+  mode: structural          # exact | structural
+  keep: shortest_passing    # shortest_passing | highest_reward | first
+
+surgery:
+  mask_tool_observations: true
+  trim_identical_retries: true
+  strip_thinking: false
+
+export:
+  split_by: task_hash
+  val_ratio: 0.1            # 0 writes a single file per target
+  seed: 42
+  targets:                  # "out" is a file name (.parquet or .jsonl) in the output directory
+    - format: sft_trl
+      include_verdicts: [GENUINE_PASS]
+      out: sft_trl.parquet
+    - format: dpo_pairs
+      chosen: GENUINE_PASS
+      rejected: GENUINE_FAIL
+      out: dpo_pairs.parquet
