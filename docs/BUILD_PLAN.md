@@ -1,6 +1,6 @@
 # Master Build Plan: `llm-data-lab` Trajectory Refinery
 
-> **Status:** this is a plan, not a description of current behavior. Phase 1 is implemented with the OpenAI/Anthropic adapter; later phases are not.
+> **Status:** this is a plan, not a description of current behavior. Phases 1 (with the OpenAI/Anthropic adapter only) and 2 are implemented; later phases are not.
 
 ## Vision & Scope
 Build the open-source, local-first **Trajectory Refinery** sitting between raw agent execution logs (production logs, LangGraph, Browser-Use, OpenAI/Anthropic JSONL, or Nacra Parquet catalogs) and post-training stacks (`TRL`, `Unsloth`, `Axolotl`, `verl`, `OpenRLHF`).
@@ -58,7 +58,7 @@ llm-data-lab/
 ## Dependencies (`pyproject.toml`)
 The core keeps zero runtime dependencies. Everything here is an optional extra:
 - **`[trajectories]` extra (Phase 1):** `pydantic>=2.7`, `blake3>=0.4`, `pyarrow>=16.0`
-- **Added to `[trajectories]` in Phase 2:** `pyyaml>=6.0`, `common-expression-language>=0.1` (import as `cel`)
+- **Added to `[trajectories]` in Phase 2:** `pyyaml>=6.0`, `common-expression-language>=0.1` (import as `cel`; requires Python 3.11 or newer, so rules are unavailable on 3.10)
 - **Optional `[studio]` extra (Phase 4):** `fastapi>=0.115`, `uvicorn>=0.30`, `duckdb>=1.1`, `python-multipart>=0.0.9`
 
 ---

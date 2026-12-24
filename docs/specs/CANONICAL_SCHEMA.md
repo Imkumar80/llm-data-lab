@@ -82,6 +82,8 @@ The implementation also enforces the reward invariant when a field is reassigned
 ### Structural dedup constraint (Phase 2)
 Only trajectories with the same verdict may be compared. Comparing across verdicts would let `shortest_passing` delete the `GENUINE_FAIL` runs needed for DPO pairs.
 
+Structural dedup also skips trajectories whose task is ambiguous: an empty `task_hash`, or a prompt containing a redaction.
+
 ### Signal definitions
 - `schema_valid`: every tool call has a name and arguments that are a JSON object.
 - `tool_compliant`: every call uses a declared tool and is answered by a later observation with the same id, and every observation answers a call. When the source declares no tools, the name check is skipped.

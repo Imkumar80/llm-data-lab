@@ -33,4 +33,4 @@ Multi-turn AI agent logs (from OpenAI/Anthropic tool-calling APIs, LangGraph, Br
 
 ## Consequences
 - **Positive:** Core `llm-data-lab` stays lightweight and runtime-free (honoring ADR-0002); teams can curate sensitive production logs 100% locally; Nacra Parquet catalogs plug in cleanly as an upstream source.
-- **Trade-offs:** Adds an optional `[trajectories]` extra (`pydantic`, `blake3`, `pyarrow`; a CEL engine follows in Phase 2). The core keeps zero runtime dependencies; requires maintaining a lightweight Vite/React build step for `studio/static/`.
+- **Trade-offs:** Adds an optional `[trajectories]` extra (`pydantic`, `blake3`, `pyarrow`; plus PyYAML and a CEL engine for curation; the CEL library needs Python 3.11 or newer). The core keeps zero runtime dependencies; requires maintaining a lightweight Vite/React build step for `studio/static/`.

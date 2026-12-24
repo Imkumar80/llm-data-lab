@@ -1,6 +1,6 @@
 # Prepared data schemas
 
-All formats are JSONL, UTF-8, one JSON object per line. Core dependencies remain optional; tokenizer commands resolve a Transformers tokenizer only when explicitly requested. The preparation API preserves row-level metadata when it can and never writes raw examples into reports.
+Unless noted, all formats are JSONL, UTF-8, one JSON object per line. Core dependencies remain optional; tokenizer commands resolve a Transformers tokenizer only when explicitly requested. The preparation API preserves row-level metadata when it can and never writes raw examples into reports.
 
 ## CPT raw text
 
@@ -31,6 +31,22 @@ Prepared rows preserve `messages` and add `input_ids` plus integer `assistant_ma
 Each input object contains non-empty string fields `prompt`, `chosen`, and `rejected`. Equal answers are rejected. Prepared rows keep these fields and add `token_counts` for the prompt, each answer, and each prompt/answer sequence. Length limits apply to both prompt-plus-answer sequences. Truncation preserves the prompt and shortens answers; empty answers and pairs that become identical are rejected.
 
 Repeated prompts and reversed chosen/rejected preferences are counted. The default conflict policy reports and preserves contradictory rows; `error` stops before writing the output. Use `check_dpo_split_overlap` or `dpo-overlap` to check prompt overlap across pair splits.
+
+## Trajectory exports
+
+`curate` writes Parquet or JSONL, depending on the target's file suffix.
+
+- **`sft_trl`:** `trajectory_id`, `task_hash`, `messages`, optional `tools`, and `loss_masks` (one 0/1 per message).
+- **`dpo_pairs`:** `task_hash`, `chosen_trajectory_id`, `rejected_trajectory_id`, `prompt`, `chosen`, `rejected`, optional `tools`, `chosen_loss_masks`, and `rejected_loss_masks`.
+
+Messages have `role` and `content`, plus `reasoning_content`, `tool_calls`, and `tool_call_id` when present. `tools` is a JSON string, which TRL accepts, and appears only when the source included full tool definitions.
+
+Before training:
+
+- Tool-call `arguments` are objects in JSONL but JSON strings in Parquet, because Parquet cannot store objects of varying shape. Many chat templates expect objects, so decode them with `json.loads` first.
+- TRL does not read `loss_masks`. For SFT, use `assistant_only_loss=True` or a custom collator. TRL's DPO loss covers the whole completion, including tool observations, unless you apply the masks yourself.
+
+DPO pairing skips failures whose prompt, tools, or declared tool names differ from every passing trajectory, and prompts containing redactions, because redaction can make different tasks look the same.
 
 ## Report stability and limits
 
