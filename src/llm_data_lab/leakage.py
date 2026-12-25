@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from .pipeline import _software_environment, read_jsonl, sha256_file
+
+Record = TypeVar("Record")
 
 NORMALIZATION_POLICIES = ("exact", "nfc_casefold_whitespace")
 
@@ -99,3 +101,41 @@ def check_split_overlap(
         "pairs": pairs,
         "has_overlap": bool(affected),
     }
+
+
+def split_by_group(
+    records: Iterable[Record],
+    group_key: str | Callable[[Record], str],
+    val_ratio: float,
+    seed: int = 42,
+) -> tuple[list[Record], list[Record]]:
+    """Split records so that every group lands entirely in train or validation.
+
+    ``group_key`` is a mapping key or a function. Groups are ranked by a seeded
+    hash, so the result does not depend on record order. ``val_ratio`` applies to
+    groups, not records. With a positive ratio and at least two groups, both
+    splits receive at least one group; a single group always goes to train.
+    """
+    if not 0.0 <= val_ratio < 1.0:
+        raise ValueError("val_ratio must be at least 0 and less than 1")
+    grouped: list[tuple[str, Record]] = []
+    for record_number, record in enumerate(records, 1):
+        if callable(group_key):
+            group = group_key(record)
+        else:
+            group = record.get(group_key) if isinstance(record, Mapping) else None
+        if not isinstance(group, str):
+            raise TypeError(f"Record {record_number}: group key must be a string")
+        grouped.append((group, record))
+    groups = {group for group, _ in grouped}
+    validation: set[str] = set()
+    if val_ratio and len(groups) > 1:
+        count = min(max(1, int(val_ratio * len(groups) + 0.5)), len(groups) - 1)
+        ranked = sorted(
+            groups, key=lambda group: hashlib.sha256(f"{seed}\0{group}".encode()).hexdigest()
+        )
+        validation = set(ranked[:count])
+    return (
+        [record for group, record in grouped if group not in validation],
+        [record for group, record in grouped if group in validation],
+    )
