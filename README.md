@@ -123,7 +123,7 @@ llm-data-lab dpo-prepare --input data/preferences.jsonl --output data/dpo.jsonl 
 llm-data-lab dpo-overlap --split train=data/dpo_train.jsonl --split validation=data/dpo_validation.jsonl
 ```
 
-See [data schemas and report contracts](docs/data_schemas.md) for fields, overflow behavior, and Python examples. Optional [TRL handoff examples](examples/trl_integrations/README.md) show how to pass prepared data to existing SFT and DPO trainers. The pinned [CPT smoke example](examples/cpt_smoke/README.md) is an opt-in GPU integration run, not a required install or unit test.
+See [data schemas and report contracts](docs/data_schemas.md) for fields, overflow behavior, and Python examples. Optional [TRL examples](examples/trl_integrations/README.md) train LoRA adapters on prepared data or curated agent traces with TRL's SFT and DPO trainers. The pinned [CPT smoke example](examples/cpt_smoke/README.md) is an opt-in GPU integration run, not a required install or unit test.
 
 ## Ingest agent traces
 
@@ -160,7 +160,7 @@ Steps run in this order:
 4. **Split:** all trajectories for one task go to the same split.
 5. **Export:** `sft_trl` uses `GENUINE_PASS` only. `dpo_pairs` pairs each `GENUINE_FAIL` with the best `GENUINE_PASS` for the same prompt. Quarantined trajectories are never exported.
 
-The output directory holds `curated.parquet`, the exports, and `audit_report.json` with BLAKE3 checksums, verdict counts, rule hits, and reasons for skipped pairs. Pass `--tokenizer` for real token counts; otherwise the report counts whitespace-separated words. A failed run leaves earlier output untouched. See [export formats](docs/data_schemas.md#trajectory-exports) before training.
+The output directory holds `curated.parquet`, the exports, and `audit_report.json` with BLAKE3 checksums, verdict counts, rule hits, and reasons for skipped pairs. Pass `--tokenizer` for real token counts; otherwise the report counts whitespace-separated words. A failed run leaves earlier output untouched. See [export formats](docs/data_schemas.md#trajectory-exports) before training, and the [TRL examples](examples/trl_integrations/README.md) for SFT and DPO scripts that apply the tool definitions and loss masks.
 
 ## Split overlap checks
 
@@ -190,7 +190,7 @@ Implemented today:
 - Optional trajectory curation with CEL rules, deduplication, task-grouped splits, SFT/DPO exports, and an audit report.
 - A pinned public-data ablation and optional examples for handing prepared data to existing trainers.
 
-The next milestone is a small, reproducible CPT training integration run. It is documented in the [CPT smoke example](examples/cpt_smoke/README.md), but requires the optional training dependencies and a compatible GPU. SFT and DPO trainer integrations remain examples; there is no custom training loop, orchestration service, dashboard, distributed-training support, or RLHF implementation in the core.
+The next milestone is a small, reproducible CPT training integration run. It is documented in the [CPT smoke example](examples/cpt_smoke/README.md), but requires the optional training dependencies and a compatible GPU. SFT and DPO trainer integrations remain examples, checked with a few steps on synthetic traces; there is no custom training loop, orchestration service, dashboard, distributed-training support, or RLHF implementation in the core.
 
 For package boundaries and adapter contracts, see [architecture](docs/architecture.md) and [data schemas](docs/data_schemas.md). The [AG News ablation report](docs/ag_news_ablation_report.md) describes the public corpus experiment. Longer-term evaluation ideas and recorded design choices are in the [evaluation design](docs/evaluation_design.md) and [decision log](docs/adr/README.md).
 
