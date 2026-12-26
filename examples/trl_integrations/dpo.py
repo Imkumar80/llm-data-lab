@@ -13,6 +13,7 @@ from agent_data import (
     load_model,
     lora_config,
     read_rows,
+    report_model_cache,
     training_options,
 )
 
@@ -98,6 +99,7 @@ def main() -> None:
         raise SystemExit('Install the optional stack with `pip install -e ".[trl]"`.') from exc
 
     rows = read_rows(args.prepared)
+    report_model_cache()
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     uses_lora = args.adapter is not None or args.lora_r > 0
     model = load_model(args, frozen_base=uses_lora)

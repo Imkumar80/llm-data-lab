@@ -156,7 +156,7 @@ Steps run in this order:
 
 1. **Rules:** each [CEL](https://cel.dev) rule in `quarantine_if` checks fields such as `signals.has_env_error`. Every matching rule is recorded, and the first match sets the verdict.
 2. **Deduplication:** `exact` or `structural` (same task and tool calls), only among trajectories with the same verdict.
-3. **Surgery:** mask everything except assistant steps from the loss, collapse identical failing retries, and optionally drop thinking.
+3. **Surgery:** mask everything except assistant steps from the loss (assistant steps already masked stay masked), collapse identical failing retries, and optionally drop thinking.
 4. **Split:** all trajectories for one task go to the same split.
 5. **Export:** `sft_trl` uses `GENUINE_PASS` only. `dpo_pairs` pairs each `GENUINE_FAIL` with the best `GENUINE_PASS` for the same prompt. Quarantined trajectories are never exported.
 

@@ -19,3 +19,25 @@ jobs:
       - run: pip install -e ".[dev,trajectories]"
       - run: pytest
       - run: ruff check .
+
+  trl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev,trajectories,trl]"
+      - name: Run the TRL tests and fail if any are skipped
+        shell: bash  # Enables pipefail, so a pytest failure is not hidden by tee.
+        run: |
+          pytest -v tests/test_trl_integrations.py | tee trl-tests.log
+          if grep -qi "skipped" trl-tests.log; then
+            echo "::error::TRL tests were skipped"
+            exit 1
+          fi
