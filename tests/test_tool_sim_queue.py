@@ -10,15 +10,15 @@ import pytest
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "examples/tool_sim"))
 try:
-    import run_ablation
-    from run_ablation import Queue, Stage
+    import run_experiment
+    from run_experiment import Queue, Stage
 finally:
     sys.path.pop(0)
 
 
 @pytest.fixture
 def queue(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_ablation.time, "sleep", lambda _: None)
+    monkeypatch.setattr(run_experiment.time, "sleep", lambda _: None)
     monkeypatch.setattr(Queue, "wait_for_gpu", lambda self: None)
     return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev"))
 
@@ -62,7 +62,7 @@ def test_every_arm_gets_the_same_settings(tmp_path):
         batch_size=2, accumulation=4, dpo_epochs=1, dpo_learning_rate=1e-5, dpo_accumulation=1,
         extras=True,
     )
-    stages = {item.name: item for item in run_ablation.build_stages(args)}
+    stages = {item.name: item for item in run_experiment.build_stages(args)}
     assert not any("test" in item.command for item in stages.values())
 
     def settings(name, *own):
@@ -73,18 +73,18 @@ def test_every_arm_gets_the_same_settings(tmp_path):
 
     own = ("--prepared", "--output-dir")
     first = settings("train-raw-1", *own)
-    for arm in run_ablation.SFT_ARMS:
+    for arm in run_experiment.SFT_ARMS:
         assert settings(f"train-{arm}-1", *own) == first
         assert ("--train-on-tool-outputs" in stages[f"train-{arm}-1"].command) == (
             arm in ("raw", "raw_part")
         )
     base = settings("eval-base", "--output", "--adapter")
-    for arm in run_ablation.ARMS[1:]:
+    for arm in run_experiment.ARMS[1:]:
         assert settings(f"eval-{arm}-2", "--output", "--adapter") == base
         adapter = stages[f"eval-{arm}-2"].command[-1]
         assert adapter == str(tmp_path / "ck" / arm / "seed-2")
     args.eval_split = "test"
-    assert "--final-test" in {i.name: i for i in run_ablation.build_stages(args)}["eval-base"].command
+    assert "--final-test" in {i.name: i for i in run_experiment.build_stages(args)}["eval-base"].command
 
 
 def test_curves_use_the_nearest_checkpoint_and_dpo_validates_only_with_pairs(queue, tmp_path):

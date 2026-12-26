@@ -1,6 +1,6 @@
 """Run the whole experiment as a resumable queue: generate, build arms, train, evaluate, compare.
 
-    tmux new -d -s night 'python examples/tool_sim/run_ablation.py --root /data/run1 ...'
+    tmux new -d -s night 'python examples/tool_sim/run_experiment.py --root /data/run1 ...'
 
 Run the same command again to continue. A stage starts only when the stages it needs have
 finished; if one fails three times, work that does not depend on it still runs. Finished
