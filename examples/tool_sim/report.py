@@ -8,14 +8,31 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from checker import outcome_passed
+
 
 def _rate(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    passed = sum(row["verdict"] == "GENUINE_PASS" for row in rows)
-    return {
-        "passed": passed,
-        "attempts": len(rows),
-        "rate": round(passed / len(rows), 3) if rows else None,
-    }
+    """Strict passes, and passes when the RESULT line is ignored."""
+    scores: dict[str, Any] = {"attempts": len(rows)}
+    for name, passed in (
+        ("strict", sum(row["verdict"] == "GENUINE_PASS" for row in rows)),
+        ("ignoring_result_line", sum(outcome_passed(row["problems"]) for row in rows)),
+    ):
+        scores[name] = passed
+        scores[f"{name}_rate"] = round(passed / len(rows), 3) if rows else None
+    return scores
+
+
+def call_sequence(row: dict[str, Any]) -> str:
+    """The tool calls of an attempt, in order, without the wording around them."""
+    return json.dumps(
+        [
+            [call["function"]["name"], call["function"]["arguments"]]
+            for message in row["messages"]
+            for call in message.get("tool_calls", [])
+        ],
+        sort_keys=True,
+    )
 
 
 def _spread(values: list[float]) -> dict[str, float]:
@@ -33,11 +50,12 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ran = [row for row in rows if row["verdict"] != "INFRA"]
     if not ran:
         raise ValueError("No finished attempts")
-    by_type, by_task = defaultdict(list), defaultdict(list)
+    by_type, by_task, sequences = defaultdict(list), defaultdict(list), defaultdict(set)
     calls: Counter[str] = Counter()
     for row in ran:
         by_type[row["task_type"]].append(row)
         by_task[row["task_id"]].append(row["verdict"])
+        sequences[row["task_id"]].add(call_sequence(row))
         for message in row["messages"]:
             if message["role"] == "tool":
                 problem = message.get("call_problem")
@@ -50,7 +68,14 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "attempts": len(rows),
         "infra": len(rows) - len(ran),
         "overall": _rate(ran),
-        "by_type": {name: _rate(items) for name, items in sorted(by_type.items())},
+        "by_type": {
+            name: {
+                **_rate(items),
+                "with_faults": _rate([row for row in items if row["fault_rate"]]),
+                "without_faults": _rate([row for row in items if not row["fault_rate"]]),
+            }
+            for name, items in sorted(by_type.items())
+        },
         "fault_tasks": _rate([row for row in ran if row["fault_rate"]]),
         "other_tasks": _rate([row for row in ran if not row["fault_rate"]]),
         "attempts_hit_by_a_fault": _rate([row for row in ran if row["injected_faults"]]),
@@ -58,6 +83,9 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "total": len(by_task),
             "pass_and_fail": sum(len(verdicts) == 2 for verdicts in verdict_sets),
             "only_passes": sum(verdicts == {"GENUINE_PASS"} for verdicts in verdict_sets),
+            "mean_unique_call_sequences": round(
+                sum(map(len, sequences.values())) / len(sequences), 2
+            ),
             "only_failures": sum(verdicts == {"GENUINE_FAIL"} for verdicts in verdict_sets),
         },
         "problems": dict(Counter(p for row in ran for p in row["problems"]).most_common()),

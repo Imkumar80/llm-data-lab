@@ -1,6 +1,6 @@
 {
   "train": {
-    "tasks": 1000,
+    "tasks": 2000,
     "types": [
       "buy_cheapest",
       "cancel_by_product",
@@ -14,7 +14,7 @@
       "replace_order",
       "spend_total"
     ],
-    "sha256": "759866a92782b02d41ac9f4213597941b16bc81e3b52b56d9c79459930806ffc"
+    "sha256": "97d7a2daf571c1ca6d15d91e4c9b5b5a8f44d41cff7e5efeee50a6777014e440"
   },
   "dev": {
     "tasks": 200,

@@ -14,11 +14,12 @@ import hashlib
 import json
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from checker import check
+from checker import check, outcome_passed
 from shop import SYSTEM_PROMPT, TOOLS, FaultInjector, Shop, argument_problem, run_tool
 from tasks import SPLIT_SIZES, Task, load_split
 
@@ -29,6 +30,8 @@ _PARTS_RE = re.compile(
     r'\s*\{\s*"name"\s*:\s*"(?P<name>[^"]*)"\s*,\s*"arguments"\s*:\s?(?P<arguments>.*)\}\s*',
     re.DOTALL,
 )
+# The same template renders training data, so both show the model exactly the same tokens.
+TEMPLATE = Path(__file__).parents[1] / "trl_integrations" / "qwen3_no_think.jinja"
 # What the model may see. Everything else in a saved message is for us only.
 _VISIBLE = ("role", "content", "tool_calls", "tool_call_id")
 
@@ -158,6 +161,7 @@ class Attempt:
             "note": "SIMULATED: fictional shop and customers",
             "verdict": verdict,
             "reward": reward,
+            "outcome_passed": None if verdict == "INFRA" else outcome_passed(problems),
             "tools": TOOLS,
             "messages": self.messages,
             "task_id": self.task.task_id,
@@ -236,15 +240,29 @@ def check_run_file(path: Path, run: dict[str, Any]) -> None:
         raise ValueError(f"{path} was started with different {', '.join(changed)}")
 
 
+def pick_fault_tasks(tasks: list[Task], every: int, seed: int) -> set[str]:
+    """Pick one random task from every group of ``every`` tasks of the same type.
+
+    Each type gets the same share, so results with and without faults can be compared. Adding
+    tasks at the end does not change the earlier picks.
+    """
+    picked, counts = set(), Counter()
+    for task in tasks if every else []:
+        group, place = divmod(counts[task.type], every)
+        counts[task.type] += 1
+        if derive_seed("fault_task", seed, task.type, group) % every == place:
+            picked.add(task.task_id)
+    return picked
+
+
 def plan_attempts(
     tasks: list[Task], run: dict[str, Any], finished: dict[tuple[str, int], tuple[int, str]],
     *, retry_infra: bool = False,
 ) -> list[Attempt]:
-    """List the attempts still to run. Every ``fault_every``-th task gets faults."""
+    """List the attempts still to run."""
     attempts = []
-    for index, task in enumerate(tasks):
-        every = run["fault_every"]
-        faulty = bool(every) and index % every == every - 1
+    fault_tasks = pick_fault_tasks(tasks, run["fault_every"], run["run_seed"])
+    for task in tasks:
         for number in range(run["attempts"]):
             retry, verdict = finished.get((task.task_id, number), (-1, ""))
             if retry >= 0 and not (retry_infra and verdict == "INFRA"):
@@ -252,7 +270,7 @@ def plan_attempts(
             attempts.append(
                 Attempt(
                     task, number, run_seed=run["run_seed"], retry=retry + 1,
-                    fault_rate=run["fault_rate"] if faulty else 0.0, max_turns=run["max_turns"],
+                    fault_rate=run["fault_rate"] if task.task_id in fault_tasks else 0.0, max_turns=run["max_turns"],
                 )
             )
     return attempts
@@ -291,6 +309,7 @@ def load_generator(model_name: str, revision: str, max_new_tokens: int) -> Gener
             return scores.float() - torch.log(-torch.log(noise.clamp(1e-20, 1 - 1e-7)))
 
     tokenizer = AutoTokenizer.from_pretrained(model_name, revision=revision, padding_side="left")
+    tokenizer.chat_template = TEMPLATE.read_text(encoding="utf-8")
     model = AutoModelForCausalLM.from_pretrained(
         model_name, revision=revision, dtype=torch.bfloat16, device_map="cuda"
     ).eval()
@@ -302,8 +321,7 @@ def load_generator(model_name: str, revision: str, max_new_tokens: int) -> Gener
     def generate(requests: list[tuple[list[dict[str, Any]], int]]) -> Any:
         prompts = [
             tokenizer.apply_chat_template(
-                messages, tools=TOOLS, add_generation_prompt=True, enable_thinking=False,
-                tokenize=False,
+                messages, tools=TOOLS, add_generation_prompt=True, tokenize=False
             )
             for messages, _ in requests
         ]
@@ -348,9 +366,11 @@ def main() -> None:
     parser.add_argument("--max-turns", type=int, default=15)
     parser.add_argument("--max-new-tokens", type=int, default=512, help="per turn")
     parser.add_argument("--batch-size", type=int, default=40)
+    parser.add_argument("--temperature", type=float, default=SAMPLING["temperature"])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--fault-every", type=int, default=0,
-                        help="inject faults into every N-th task; 0 turns faults off")
+                        help="inject faults into one random task in every N of the same type; "
+                             "0 turns faults off")
     parser.add_argument("--fault-rate", type=float, default=0.25,
                         help="chance that a tool call fails in those tasks")
     parser.add_argument("--retry-infra", action="store_true", help="retry INFRA attempts")
@@ -362,7 +382,8 @@ def main() -> None:
         "attempts": args.attempts, "max_turns": args.max_turns,
         "max_new_tokens": args.max_new_tokens, "run_seed": args.seed,
         "fault_every": args.fault_every, "fault_rate": args.fault_rate,
-        "thinking": False, "sampling": SAMPLING, "system_prompt": SYSTEM_PROMPT, "tools": TOOLS,
+        "thinking": False, "chat_template_sha256": hashlib.sha256(TEMPLATE.read_bytes()).hexdigest(),
+        "sampling": {**SAMPLING, "temperature": args.temperature}, "system_prompt": SYSTEM_PROMPT, "tools": TOOLS,
     }
     tasks = load_split(args.split, args.limit)
     args.output.parent.mkdir(parents=True, exist_ok=True)

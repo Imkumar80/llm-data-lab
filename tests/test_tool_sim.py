@@ -3,6 +3,7 @@
 import copy
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ try:
     import run_sim
     import shop
     import tasks
-    from checker import check
+    from checker import check, outcome_passed
 finally:
     sys.path.pop(0)
 
@@ -155,6 +156,11 @@ def test_committed_splits_are_reproducible_and_disjoint(tmp_path):
 
     splits = {name: tasks.load_split(name) for name in tasks.SPLIT_SIZES}
     hashes = [task.task_hash for items in splits.values() for task in items]
+    assert (len(splits["train"]), len(splits["dev"]), len(splits["test"])) == (2000, 200, 500)
+    # Results on dev and test are only comparable while these lists stay the same.
+    manifest = json.loads((tasks.SPLITS / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["dev"]["sha256"].startswith("dc9be73980e33167")
+    assert manifest["test"]["sha256"].startswith("1894c70f139d7fc0")
     assert len(hashes) == len(set(hashes)) == sum(tasks.SPLIT_SIZES.values())
     types = {name: {task.type for task in items} for name, items in splits.items()}
     assert types["train"] == types["dev"] == set(TRAIN)
@@ -234,12 +240,32 @@ def test_faults_are_seeded_recorded_and_solvable():
     assert play(task, scripted(task))["injected_faults"] == 0
 
 
+def test_faults_hit_a_third_of_each_type_and_stay_put_when_the_list_grows():
+    chosen = tasks.load_split("train", 66)
+    picked = run_sim.pick_fault_tasks(chosen, 3, 42)
+    assert Counter(t.type for t in chosen if t.task_id in picked) == dict.fromkeys(TRAIN, 2)
+    assert picked & {t.task_id for t in chosen[:40]} == run_sim.pick_fault_tasks(chosen[:40], 3, 42)
+    assert picked != run_sim.pick_fault_tasks(chosen, 3, 43)
+    assert run_sim.pick_fault_tasks(chosen, 0, 42) == set()
+
+
+def test_second_score_ignores_only_the_result_line():
+    task = tasks.build_task("refund_item", 1)
+    done, facts = task.expected_state(), str(task.facts[0])
+    for reply in (facts, f"{facts}\nRESULT: DECLINED OTHER"):
+        assert check(task, done, reply) and outcome_passed(check(task, done, reply))
+    for state, reply in (
+        (task.world, reply_for(task)), (done, "Refunded.\nRESULT: DONE"), (done, None),
+    ):
+        assert not outcome_passed(check(task, state, reply))
+
+
 def test_resume_skips_finished_attempts_and_repairs_a_cut_line(tmp_path):
     chosen = [tasks.build_task("cancel_order", seed) for seed in range(6)]
     run = {**RUN, "attempts": 2, "fault_every": 3, "fault_rate": 0.5}
     planned = run_sim.plan_attempts(chosen, run, {})
     assert len(planned) == 12
-    assert {a.task.seed for a in planned if a.fault_rate} == {2, 5}
+    assert len({a.task.seed for a in planned if a.fault_rate}) == 2
     assert len({a.seed for a in planned}) == 12
 
     path = tmp_path / "traces.jsonl"
@@ -304,7 +330,11 @@ def test_report_counts():
     task = tasks.build_task("cancel_order", 1)
     rows = [play(task, scripted(task)), play(task, ["Done!\nRESULT: DONE"])]
     summary = report.summarize([*rows, {**rows[0], "verdict": "INFRA"}])
-    assert summary["overall"] == {"passed": 1, "attempts": 2, "rate": 0.5}
+    assert summary["overall"] == {
+        "attempts": 2, "strict": 1, "strict_rate": 0.5,
+        "ignoring_result_line": 1, "ignoring_result_line_rate": 0.5,
+    }
+    assert summary["tasks"]["mean_unique_call_sequences"] == 2
     assert (summary["infra"], summary["tasks"]["pass_and_fail"]) == (1, 1)
     assert summary["problems"] == {"missing_change": 1}
     assert summary["tool_calls"]["schema_valid"] == 2

@@ -21,7 +21,10 @@ from shop import TODAY, Shop, dollars
 from llm_data_lab.trajectories.schema import Step, compute_task_hash
 
 SPLITS = Path(__file__).with_name("splits")
-SPLIT_SIZES = {"train": 1000, "dev": 200, "test": 500}
+SPLIT_SIZES = {"train": 2000, "dev": 200, "test": 500}
+# The order in which the lists grew. Each step skips every message used so far, so adding a
+# step at the end leaves the earlier tasks unchanged.
+_GROWTH = [("train", 1000), ("dev", 200), ("test", 500), ("train", 2000)]
 _FIRST_SEED = {"train": 1_000_000, "dev": 2_000_000, "test": 3_000_000}
 
 _NAMES = ["Asha Rao", "Ben Ortiz", "Chen Wei", "Dana Novak", "Elif Kaya", "Femi Bello",
@@ -416,18 +419,17 @@ def build_task(task_type: str, seed: int) -> Task:
 def generate_splits() -> dict[str, list[Task]]:
     """Generate every split, taking turns between types and skipping repeated messages."""
     seen: set[str] = set()
-    splits = {}
-    for split, size in SPLIT_SIZES.items():
+    splits: dict[str, list[Task]] = {split: [] for split in SPLIT_SIZES}
+    seeds = dict(_FIRST_SEED)
+    for split, size in _GROWTH:
         types = [f.__name__ for f in TRAIN_TYPES + (HELD_OUT_TYPES if split == "test" else [])]
-        tasks: list[Task] = []
-        seed = _FIRST_SEED[split]
+        tasks = splits[split]
         while len(tasks) < size:
-            task = build_task(types[len(tasks) % len(types)], seed)
-            seed += 1
+            task = build_task(types[len(tasks) % len(types)], seeds[split])
+            seeds[split] += 1
             if task.task_hash not in seen:
                 seen.add(task.task_hash)
                 tasks.append(task)
-        splits[split] = tasks
     return splits
 
 

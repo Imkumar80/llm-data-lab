@@ -18,7 +18,8 @@ from typing import Any
 
 from llm_data_lab.pipeline import read_jsonl
 
-BUNDLED_TEMPLATE = Path(__file__).with_name("qwen3_generation.jinja")
+BUNDLED_TEMPLATE = Path(__file__).with_name("qwen3_no_think.jinja")
+EMPTY_THINK = "<think>\n\n</think>\n\n"
 LOW_SPACE_GB = 20
 Encoded = tuple[list[int], list[int]]
 
@@ -87,41 +88,56 @@ def message_masks(messages: Sequence[dict[str, Any]], masks: Sequence[int] | Non
 class ConversationEncoder:
     """Tokenize conversations and mark the tokens that should be trained on.
 
-    The template needs ``{% generation %}`` markers around each assistant message. It
-    must render the same tokens as the tokenizer's own template, which is what the model
-    will see when it is served.
+    The template needs ``{% generation %}`` markers around the part of each assistant message
+    that the model writes. It becomes the tokenizer's template, so it is saved with the trained
+    adapter; serve and evaluate the model with it. Apart from empty think blocks, it must
+    render the same text as the tokenizer's original template.
     """
 
     def __init__(self, tokenizer: Any, template_path: Path | None = None) -> None:
         self.tokenizer = tokenizer
-        own = tokenizer.chat_template or ""
-        if template_path is None and "endgeneration" in own:
-            self.template = own
-        else:
-            self.template = (template_path or BUNDLED_TEMPLATE).read_text(encoding="utf-8")
+        self.original = tokenizer.chat_template or ""
+        if template_path is not None or "endgeneration" not in self.original:
+            path = template_path or BUNDLED_TEMPLATE
+            tokenizer.chat_template = path.read_text(encoding="utf-8")
 
     def prompt(self, messages: list[dict[str, Any]], tools: list[Any] | None) -> list[int]:
+        """Return the tokens the model is given before it writes the next message."""
         return self.tokenizer.apply_chat_template(
             messages, tools=tools, add_generation_prompt=True, tokenize=True, return_dict=True
         )["input_ids"]
+
+    def _check_template(self, messages: list[dict[str, Any]], tools: list[Any] | None) -> None:
+        used, original = (
+            self.tokenizer.apply_chat_template(
+                messages, tools=tools, tokenize=False, chat_template=template
+            ).replace(EMPTY_THINK, "")
+            for template in (None, self.original)
+        )
+        if used != original:
+            raise ValueError(
+                "the training template renders differently from the tokenizer's own template. "
+                "If the row contains reasoning, use --chat-template with qwen3_generation.jinja; "
+                "for a model other than Qwen3, use a marked version of its template"
+            )
 
     def encode(
         self, messages: list[dict[str, Any]], masks: list[int], tools: list[Any] | None
     ) -> Encoded:
         """Return token IDs and a same-length 0/1 mask of the trained-on tokens."""
-        options = {"tools": tools, "tokenize": True, "return_dict": True}
+        # Leading whitespace would merge with the line breaks that end the prompt.
+        messages = [
+            {**message, "content": message["content"].lstrip()}
+            if message["role"] == "assistant" and isinstance(message["content"], str)
+            else message
+            for message in messages
+        ]
+        self._check_template(messages, tools)
         marked = self.tokenizer.apply_chat_template(
-            messages,
-            chat_template=self.template,
+            messages, tools=tools, tokenize=True, return_dict=True,
             return_assistant_tokens_mask=True,
-            **options,
         )
         ids = marked["input_ids"]
-        if ids != self.tokenizer.apply_chat_template(messages, **options)["input_ids"]:
-            raise ValueError(
-                "the template with generation markers renders differently from the tokenizer's "
-                "own template; pass a matching one with --chat-template"
-            )
         token_mask = [int(value) for value in marked["assistant_masks"]]
 
         # Each run of 1s is one assistant message, because its header is never marked.
@@ -226,7 +242,8 @@ def build_parser(description: str, *, learning_rate: float) -> argparse.Argument
     parser.add_argument("--model", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--chat-template", type=Path, help="template with generation markers")
+    parser.add_argument("--chat-template", type=Path,
+                        help="template with generation markers; default: Qwen3 with thinking off")
     parser.add_argument("--max-length", type=int, default=4096, help="longer rows are dropped")
     parser.add_argument("--max-steps", type=int, default=-1, help="overrides --epochs")
     parser.add_argument("--epochs", type=float, default=1.0)

@@ -70,7 +70,8 @@ def _text(description: str, **extra: Any) -> dict[str, Any]:
 
 _CUSTOMER = _text("Customer ID. Starts with C-.")
 _ORDER = _text("Order ID. Starts with O-.")
-_PRODUCT = _text("Product ID. Starts with P-. It is not the product name.")
+_PRODUCT = _text("Product ID. Starts with P-. Get it from get_order or search_products; it is "
+                 "not the product name.")
 _QUANTITY = {"type": "integer", "minimum": 1, "description": "Number of units."}
 
 TOOLS = [

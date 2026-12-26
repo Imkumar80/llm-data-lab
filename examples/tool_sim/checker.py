@@ -10,6 +10,8 @@ from shop import DECLINE_REASONS
 from tasks import Task
 
 _RESULTS = {"RESULT: DONE", *(f"RESULT: DECLINED {code}" for code in DECLINE_REASONS)}
+# Problems with the coded result line only. The second score ignores them.
+RESULT_LINE_PROBLEMS = frozenset({"missing_result_line", "wrong_result", "wrong_reason"})
 _NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 
 
@@ -75,3 +77,13 @@ def check(task: Task, state: dict[str, Any], reply: str | None) -> list[str]:
     if not all(_states(reply, fact) for fact in task.facts):
         problems.append("missing_fact")
     return problems
+
+
+def outcome_passed(problems: list[str]) -> bool:
+    """The second score: right final state and facts in a finished attempt, whatever the last
+    line says.
+
+    It is lenient on requests that should be refused: doing nothing leaves the right state, so
+    a refusal for the wrong reason also counts.
+    """
+    return RESULT_LINE_PROBLEMS.issuperset(problems)
