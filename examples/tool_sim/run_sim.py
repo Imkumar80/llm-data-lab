@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 import re
 import time
 from collections import Counter
@@ -161,7 +162,9 @@ class Attempt:
             "note": "SIMULATED: fictional shop and customers",
             "verdict": verdict,
             "reward": reward,
-            "outcome_passed": None if verdict == "INFRA" else outcome_passed(problems),
+            "outcome_passed": None if verdict == "INFRA" else outcome_passed(
+                self.task.type, problems
+            ),
             "tools": TOOLS,
             "messages": self.messages,
             "task_id": self.task.task_id,
@@ -270,18 +273,46 @@ def plan_attempts(
             attempts.append(
                 Attempt(
                     task, number, run_seed=run["run_seed"], retry=retry + 1,
-                    fault_rate=run["fault_rate"] if task.task_id in fault_tasks else 0.0, max_turns=run["max_turns"],
+                    fault_rate=run["fault_rate"] if task.task_id in fault_tasks else 0.0,
+                    max_turns=run["max_turns"],
                 )
             )
     return attempts
 
 
-def load_generator(model_name: str, revision: str, max_new_tokens: int) -> Generate:
-    """Load a model with Transformers and return a batched, individually seeded sampler."""
+def pad_after_prefix(
+    prompts: list[list[int]], prefix: list[int], pad: int
+) -> tuple[list[list[int]], list[list[int]]]:
+    """Pad prompts to one length between the shared prefix and the rest.
+
+    Returns token IDs and attention masks. The attended tokens are exactly each prompt.
+    """
+    start, longest = len(prefix), max(map(len, prompts))
+    if any(ids[:start] != prefix for ids in prompts):
+        raise ValueError("a prompt does not start with the shared system message")
+    gaps = [longest - len(ids) for ids in prompts]
+    padded = [prefix + [pad] * gap + ids[start:] for ids, gap in zip(prompts, gaps)]
+    masks = [[1] * start + [0] * gap + [1] * (longest - start - gap) for gap in gaps]
+    return padded, masks
+
+
+def load_generator(
+    model_name: str, revision: str, max_new_tokens: int, *,
+    temperature: float = SAMPLING["temperature"], adapter: Path | None = None,
+    batch_size: int = 40,
+) -> Generate:
+    """Load a model with Transformers and return a batched, individually seeded sampler.
+
+    Every prompt starts with the same system message and tool definitions. That part is run
+    once and its cache is reused. Prompts of similar length are batched together.
+    """
+    import copy
+
     import torch
     from transformers import (
         AutoModelForCausalLM,
         AutoTokenizer,
+        DynamicCache,
         LogitsProcessor,
         LogitsProcessorList,
         TemperatureLogitsWarper,
@@ -312,47 +343,74 @@ def load_generator(model_name: str, revision: str, max_new_tokens: int) -> Gener
     tokenizer.chat_template = TEMPLATE.read_text(encoding="utf-8")
     model = AutoModelForCausalLM.from_pretrained(
         model_name, revision=revision, dtype=torch.bfloat16, device_map="cuda"
-    ).eval()
+    )
+    if adapter is not None:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, str(adapter)).merge_and_unload()
+    model.eval()
     stop_ids = model.generation_config.eos_token_id
     stop_ids = set(stop_ids if isinstance(stop_ids, list) else [stop_ids])
     # Greedy search over the noisy scores; the sampling settings are applied below.
     model.generation_config.update(do_sample=False, temperature=None, top_p=None, top_k=None)
 
-    def generate(requests: list[tuple[list[dict[str, Any]], int]]) -> Any:
-        prompts = [
-            tokenizer.apply_chat_template(
-                messages, tools=TOOLS, add_generation_prompt=True, tokenize=False
-            )
-            for messages, _ in requests
-        ]
-        batch = tokenizer(
-            prompts, padding=True, add_special_tokens=False, return_tensors="pt"
-        ).to("cuda")
+    system = [{"role": "system", "content": SYSTEM_PROMPT}]
+    prefix = tokenizer.apply_chat_template(system, tools=TOOLS, tokenize=True, return_dict=True)[
+        "input_ids"
+    ]
+    with torch.inference_mode():
+        prefix_cache = model(
+            torch.tensor([prefix], device="cuda"),
+            past_key_values=DynamicCache(config=model.config), use_cache=True, logits_to_keep=1,
+        ).past_key_values
+
+    def generate_batch(prompts: list[list[int]], seeds: list[int]) -> list[list[int]]:
+        padded, masks = pad_after_prefix(prompts, prefix, tokenizer.pad_token_id)
+        cache = copy.deepcopy(prefix_cache)
+        cache.batch_repeat_interleave(len(prompts))
         with torch.inference_mode():
-            output = model.generate(
-                **batch,
+            return model.generate(
+                input_ids=torch.tensor(padded, device="cuda"),
+                attention_mask=torch.tensor(masks, device="cuda"),
+                past_key_values=cache,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 logits_processor=LogitsProcessorList(
                     [
-                        TemperatureLogitsWarper(SAMPLING["temperature"]),
+                        TemperatureLogitsWarper(temperature),
                         TopKLogitsWarper(SAMPLING["top_k"]),
                         TopPLogitsWarper(SAMPLING["top_p"]),
-                        SeededSampling([seed for _, seed in requests]),
+                        SeededSampling(seeds),
                     ]
                 ),
-            )[:, batch["input_ids"].shape[1]:].tolist()
-        results = []
-        for ids, mask in zip(output, batch["attention_mask"]):
-            end = next((i for i, token in enumerate(ids) if token in stop_ids), None)
-            kept = ids if end is None else ids[:end]
-            results.append(
-                (tokenizer.decode(kept, skip_special_tokens=False), end is None,
-                 int(mask.sum()), len(kept))
-            )
+            )[:, len(padded[0]):].tolist()
+
+    def generate(requests: list[tuple[list[dict[str, Any]], int]]) -> Any:
+        prompts = [
+            tokenizer.apply_chat_template(
+                messages, tools=TOOLS, add_generation_prompt=True, tokenize=True, return_dict=True
+            )["input_ids"]
+            for messages, _ in requests
+        ]
+        order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
+        results: list[Any] = [None] * len(prompts)
+        for first in range(0, len(order), batch_size):
+            part = order[first : first + batch_size]
+            outputs = generate_batch([prompts[i] for i in part], [requests[i][1] for i in part])
+            for i, ids in zip(part, outputs):
+                end = next((n for n, token in enumerate(ids) if token in stop_ids), None)
+                kept = ids if end is None else ids[:end]
+                results[i] = (
+                    tokenizer.decode(kept, skip_special_tokens=False), end is None,
+                    len(prompts[i]), len(kept),
+                )
         return results
 
     return generate
+
+
+def adapter_checksum(folder: Path) -> str:
+    return hashlib.sha256((folder / "adapter_model.safetensors").read_bytes()).hexdigest()
 
 
 def main() -> None:
@@ -365,7 +423,15 @@ def main() -> None:
     parser.add_argument("--attempts", type=int, default=4, help="attempts per task")
     parser.add_argument("--max-turns", type=int, default=15)
     parser.add_argument("--max-new-tokens", type=int, default=512, help="per turn")
-    parser.add_argument("--batch-size", type=int, default=40)
+    parser.add_argument("--batch-size", type=int, default=40, help="prompts per forward pass")
+    parser.add_argument("--open-attempts", type=int, default=160,
+                        help="attempts kept in progress, so that prompts of similar length can "
+                             "share a batch")
+    parser.add_argument("--adapter", type=Path, help="LoRA adapter to merge into the model")
+    parser.add_argument("--task-seed", type=int,
+                        help="with --limit, pick that many random tasks instead of the first")
+    parser.add_argument("--final-test", action="store_true",
+                        help="required for the test split, which is for the final run only")
     parser.add_argument("--temperature", type=float, default=SAMPLING["temperature"])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--fault-every", type=int, default=0,
@@ -376,26 +442,40 @@ def main() -> None:
     parser.add_argument("--retry-infra", action="store_true", help="retry INFRA attempts")
     parser.add_argument("--output", type=Path, required=True, help=".jsonl file to append to")
     args = parser.parse_args()
+    if args.split == "test" and not args.final_test:
+        parser.error("the test split is for the final run only; add --final-test to use it")
 
     run = {
         "model": args.model, "revision": args.revision, "split": args.split,
         "attempts": args.attempts, "max_turns": args.max_turns,
         "max_new_tokens": args.max_new_tokens, "run_seed": args.seed,
         "fault_every": args.fault_every, "fault_rate": args.fault_rate,
-        "thinking": False, "chat_template_sha256": hashlib.sha256(TEMPLATE.read_bytes()).hexdigest(),
-        "sampling": {**SAMPLING, "temperature": args.temperature}, "system_prompt": SYSTEM_PROMPT, "tools": TOOLS,
+        "thinking": False,
+        "chat_template_sha256": hashlib.sha256(TEMPLATE.read_bytes()).hexdigest(),
+        "sampling": {**SAMPLING, "temperature": args.temperature},
+        "system_prompt": SYSTEM_PROMPT, "tools": TOOLS,
+        "adapter": str(args.adapter) if args.adapter else None,
+        "adapter_sha256": adapter_checksum(args.adapter) if args.adapter else None,
     }
-    tasks = load_split(args.split, args.limit)
+    if args.task_seed is None:
+        tasks = load_split(args.split, args.limit)
+    else:
+        tasks = load_split(args.split)
+        chosen = random.Random(args.task_seed).sample(range(len(tasks)), args.limit)
+        tasks = [tasks[i] for i in sorted(chosen)]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     check_run_file(args.output.with_suffix(".run.json"), run)
     attempts = plan_attempts(tasks, run, read_finished(args.output), retry_infra=args.retry_infra)
     print(f"{len(attempts)} attempts to run; {len(tasks) * args.attempts} in total")
     if not attempts:
         return
-    generate = load_generator(args.model, args.revision, args.max_new_tokens)
+    generate = load_generator(
+        args.model, args.revision, args.max_new_tokens, temperature=args.temperature,
+        adapter=args.adapter, batch_size=args.batch_size,
+    )
     started = time.perf_counter()
     with args.output.open("a", encoding="utf-8", newline="\n") as stream:
-        traces = run_attempts(iter(attempts), generate, batch_size=args.batch_size, run=run)
+        traces = run_attempts(iter(attempts), generate, batch_size=args.open_attempts, run=run)
         for count, trace in enumerate(traces, 1):
             stream.write(json.dumps(trace, ensure_ascii=False) + "\n")
             stream.flush()

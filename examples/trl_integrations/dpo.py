@@ -16,6 +16,7 @@ from agent_data import (
     report_model_cache,
     training_options,
 )
+from training_run import start_record, train_and_record
 
 TEXT_COLUMNS = ("prompt", "chosen", "rejected")
 
@@ -26,6 +27,8 @@ def build_trainer(
     model: Any,
     tokenizer: Any,
     ref_model: Any = None,
+    val_rows: list[dict[str, Any]] | None = None,
+    counts: dict[str, Any] | None = None,
 ) -> Any:
     """Create the trainer from conversational pairs or plain-text pairs."""
     import torch
@@ -59,18 +62,31 @@ def build_trainer(
         def _prepare_dataset(self, dataset: Any, *_: Any, **__: Any) -> Any:
             return dataset
 
-    missing = {column for column in TEXT_COLUMNS if any(not row.get(column) for row in rows)}
+    everything = [*rows, *(val_rows or [])]
+    missing = {
+        column for column in TEXT_COLUMNS if any(not row.get(column) for row in everything)
+    }
     if missing:
         raise ValueError(f"Prepared DPO rows have missing or empty columns: {sorted(missing)}")
 
     options = training_options(args)
-    if all(isinstance(row[column], str) for row in rows for column in TEXT_COLUMNS):
+    counts = {} if counts is None else counts
+    counts["train"] = {"given": len(rows)}
+    val = None
+    if all(isinstance(row[column], str) for row in everything for column in TEXT_COLUMNS):
         # dpo-prepare output: plain text with no messages to mask, so TRL handles it as is.
         trainer_class, collator = DPOTrainer, None
-        dataset = Dataset.from_list([{name: row[name] for name in TEXT_COLUMNS} for row in rows])
+        dataset, val = (
+            Dataset.from_list([{name: row[name] for name in TEXT_COLUMNS} for row in part])
+            if part else None
+            for part in (rows, val_rows)
+        )
     else:
         encoder = ConversationEncoder(tokenizer, args.chat_template)
-        encoded, _ = encode_dpo(rows, encoder, args.max_length)
+        encoded, notes = encode_dpo(rows, encoder, args.max_length)
+        counts["train"] |= {"used": len(encoded), **notes}
+        if val_rows:
+            val = Dataset.from_list(encode_dpo(val_rows, encoder, args.max_length)[0])
         trainer_class = PretokenizedDPOTrainer
         collator = MaskedCollator(pad_token_id=tokenizer.pad_token_id)
         dataset = Dataset.from_list(encoded)
@@ -81,6 +97,7 @@ def build_trainer(
         args=DPOConfig(**options),
         data_collator=collator,
         train_dataset=dataset,
+        eval_dataset=val,
         processing_class=tokenizer,
         # An existing adapter keeps training; TRL uses a frozen copy of it as the reference.
         peft_config=None if isinstance(model, PeftModel) else lora_config(args),
@@ -99,6 +116,8 @@ def main() -> None:
         raise SystemExit('Install the optional stack with `pip install -e ".[trl]"`.') from exc
 
     rows = read_rows(args.prepared)
+    val_rows = read_rows(args.val_prepared) if args.val_prepared else None
+    record = start_record(args)
     report_model_cache()
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     uses_lora = args.adapter is not None or args.lora_r > 0
@@ -107,10 +126,9 @@ def main() -> None:
         model = PeftModel.from_pretrained(model, str(args.adapter), is_trainable=True)
     # Without LoRA, TRL would load a reference model itself and ignore --revision.
     ref_model = None if uses_lora else load_model(args, frozen_base=True)
-    trainer = build_trainer(args, rows, model, tokenizer, ref_model)
-    trainer.train()
-    trainer.save_model(str(args.output_dir))
-    trainer.save_state()
+    counts: dict[str, Any] = {}
+    trainer = build_trainer(args, rows, model, tokenizer, ref_model, val_rows, counts)
+    train_and_record(trainer, args, record, counts)
 
 
 if __name__ == "__main__":

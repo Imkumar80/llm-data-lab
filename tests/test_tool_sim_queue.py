@@ -1,0 +1,103 @@
+"""CPU checks of the experiment queue, with small shell commands in place of GPU jobs."""
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / "examples/tool_sim"))
+try:
+    import run_ablation
+    from run_ablation import Queue, Stage
+finally:
+    sys.path.pop(0)
+
+
+@pytest.fixture
+def queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_ablation.time, "sleep", lambda _: None)
+    monkeypatch.setattr(Queue, "wait_for_gpu", lambda self: None)
+    return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev"))
+
+
+def stage(root, name, script, needs=()):
+    return Stage(name, ["sh", "-c", script], root / f"{name}.out", list(needs))
+
+
+def test_failed_stages_are_retried_and_only_block_what_needs_them(queue, tmp_path):
+    flaky = f"echo x >> {tmp_path}/tries; [ $(wc -l < {tmp_path}/tries) -ge 2 ] && touch {{}}"
+    stages = [
+        stage(tmp_path, "flaky", flaky.format(tmp_path / "flaky.out")),
+        stage(tmp_path, "broken", "exit 3"),
+        stage(tmp_path, "silent", "true"),  # Exit 0 without the output is a failure too.
+        stage(tmp_path, "blocked", f"touch {tmp_path}/blocked.out", ["broken"]),
+        stage(tmp_path, "free", f"echo run >> {tmp_path}/free.out", ["flaky"]),
+    ]
+    assert not queue.run(stages)
+    log = (tmp_path / "queue.log").read_text()
+    assert "FAILED flaky (exit 1, try 1 of 3)" in log and "done flaky" in log
+    assert log.count("FAILED broken (exit 3") == 3 and log.count("FAILED silent (exit 0") == 3
+    assert "SKIPPED blocked: needs broken" in log and "gaps" in log
+    # Running again repeats only what did not finish.
+    assert not queue.run(stages)
+    assert (tmp_path / "free.out").read_text() == "run\n"
+    assert not (tmp_path / "blocked.out").exists()
+
+
+def test_low_disk_stops_the_queue(queue, tmp_path):
+    queue.args.min_free = [f"{tmp_path}=100000000"]
+    assert not queue.run([stage(tmp_path, "any", f"touch {tmp_path}/any.out")])
+    assert "STOPPED before any" in (tmp_path / "queue.log").read_text()
+    assert not (tmp_path / "any.out").exists()
+
+
+def test_every_arm_gets_the_same_settings(tmp_path):
+    args = SimpleNamespace(
+        root=tmp_path, checkpoints_root=tmp_path / "ck", model="m", revision="r", train_tasks=9,
+        val_tasks=2, attempts=4, temperature=0.7, eval_temperature=0.7, eval_split="dev",
+        eval_tasks=200, eval_attempts=1, seeds=[1, 2], max_length=99, epochs=3, learning_rate=1e-4,
+        batch_size=2, accumulation=4, dpo_epochs=1, dpo_learning_rate=1e-5, dpo_accumulation=1,
+        extras=True,
+    )
+    stages = {item.name: item for item in run_ablation.build_stages(args)}
+    assert not any("test" in item.command for item in stages.values())
+
+    def settings(name, *own):
+        command = stages[name].command
+        skip = {command.index(flag) + 1 for flag in own if flag in command}
+        return [part for i, part in enumerate(command)
+                if i not in skip and part not in (*own, "--train-on-tool-outputs")]
+
+    own = ("--prepared", "--output-dir")
+    first = settings("train-raw-1", *own)
+    for arm in run_ablation.SFT_ARMS:
+        assert settings(f"train-{arm}-1", *own) == first
+        assert ("--train-on-tool-outputs" in stages[f"train-{arm}-1"].command) == (
+            arm in ("raw", "raw_part")
+        )
+    base = settings("eval-base", "--output", "--adapter")
+    for arm in run_ablation.ARMS[1:]:
+        assert settings(f"eval-{arm}-2", "--output", "--adapter") == base
+        adapter = stages[f"eval-{arm}-2"].command[-1]
+        assert adapter == str(tmp_path / "ck" / arm / "seed-2")
+    args.eval_split = "test"
+    assert "--final-test" in {i.name: i for i in run_ablation.build_stages(args)}["eval-base"].command
+
+
+def test_curves_use_the_nearest_checkpoint_and_dpo_validates_only_with_pairs(queue, tmp_path):
+    folder = tmp_path / "adapter"
+    for step in (10, 20, 30, 40):
+        (folder / f"checkpoint-{step}").mkdir(parents=True)
+    (folder / "run_manifest.json").write_text(json.dumps({"steps": 40}))
+    item = Stage("eval-curve-raw-1-50", ["run", "--adapter", str(folder)], tmp_path / "x")
+    assert queue.adjust(item)[-1].endswith("checkpoint-20")
+    (tmp_path / "data").mkdir()
+    for rows in (0, 2):
+        (tmp_path / "data/arms.json").write_text(
+            json.dumps({"validation": {"val_pairs": {"rows": rows}}})
+        )
+        command = queue.adjust(Stage("train-curated_dpo-1", ["dpo"], tmp_path / "x"))
+        assert ("--val-prepared" in command) == bool(rows)

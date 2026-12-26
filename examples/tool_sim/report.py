@@ -12,15 +12,18 @@ from checker import outcome_passed
 
 
 def _rate(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Strict passes, and passes when the RESULT line is ignored."""
-    scores: dict[str, Any] = {"attempts": len(rows)}
-    for name, passed in (
-        ("strict", sum(row["verdict"] == "GENUINE_PASS" for row in rows)),
-        ("ignoring_result_line", sum(outcome_passed(row["problems"]) for row in rows)),
-    ):
-        scores[name] = passed
-        scores[f"{name}_rate"] = round(passed / len(rows), 3) if rows else None
-    return scores
+    """Strict passes, and passes ignoring the RESULT line for requests that can be done."""
+    strict = [row["verdict"] == "GENUINE_PASS" for row in rows]
+    outcomes = [outcome_passed(row["task_type"], row["problems"]) for row in rows]
+    doable = [passed for passed in outcomes if passed is not None]
+    return {
+        "attempts": len(rows),
+        "strict": sum(strict),
+        "strict_rate": round(sum(strict) / len(strict), 3) if strict else None,
+        "non_refusal_attempts": len(doable),
+        "outcome": sum(doable),
+        "outcome_rate": round(sum(doable) / len(doable), 3) if doable else None,
+    }
 
 
 def call_sequence(row: dict[str, Any]) -> str:

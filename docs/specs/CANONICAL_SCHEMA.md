@@ -88,7 +88,7 @@ Structural dedup also skips trajectories whose task is ambiguous: an empty `task
 - `schema_valid`: every tool call has a name and arguments that are a JSON object.
 - `tool_compliant`: every call uses a declared tool and is answered by a later observation with the same id, and every observation answers a call. When the source declares no tools, the name check is skipped.
 - `has_env_error`: a tool observation matches an HTTP 429/5xx, CAPTCHA, or timeout pattern.
-- `has_recovery`: a failed tool observation is followed by a later successful one.
+- `has_recovery`: with environment errors, every one of them is followed by a success of the same tool with the same arguments. Without any, a failed tool observation is followed by a later successful one.
 - `has_secret_leak`: set only by the scrubber's `quarantine` mode.
 - `turn_count`: number of non-system steps.
 

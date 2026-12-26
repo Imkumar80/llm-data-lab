@@ -14,6 +14,7 @@ pytest.importorskip("blake3")
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "examples/tool_sim"))
 try:
+    import checker
     import report
     import run_sim
     import shop
@@ -253,11 +254,25 @@ def test_second_score_ignores_only_the_result_line():
     task = tasks.build_task("refund_item", 1)
     done, facts = task.expected_state(), str(task.facts[0])
     for reply in (facts, f"{facts}\nRESULT: DECLINED OTHER"):
-        assert check(task, done, reply) and outcome_passed(check(task, done, reply))
+        assert check(task, done, reply) and outcome_passed(task.type, check(task, done, reply))
     for state, reply in (
         (task.world, reply_for(task)), (done, "Refunded.\nRESULT: DONE"), (done, None),
     ):
-        assert not outcome_passed(check(task, state, reply))
+        assert not outcome_passed(task.type, check(task, state, reply))
+    for name in TRAIN + HELD_OUT:
+        refusal = tasks.build_task(name, 1).outcome != "DONE"
+        assert checker.is_refusal(name) == refusal
+        assert (outcome_passed(name, []) is None) == refusal
+
+
+def test_padding_after_the_shared_prefix_keeps_every_prompt_token():
+    prompts = [[1, 2, 3, 4], [1, 2, 5, 6, 7, 8], [1, 2, 9]]
+    padded, masks = run_sim.pad_after_prefix(prompts, [1, 2], 0)
+    assert {len(ids) for ids in padded + masks} == {6}
+    assert [[t for t, m in zip(*pair) if m] for pair in zip(padded, masks)] == prompts
+    assert all(ids[:2] == [1, 2] and mask[:2] == [1, 1] for ids, mask in zip(padded, masks))
+    with pytest.raises(ValueError, match="shared system message"):
+        run_sim.pad_after_prefix([[1, 3]], [1, 2], 0)
 
 
 def test_resume_skips_finished_attempts_and_repairs_a_cut_line(tmp_path):
@@ -332,7 +347,7 @@ def test_report_counts():
     summary = report.summarize([*rows, {**rows[0], "verdict": "INFRA"}])
     assert summary["overall"] == {
         "attempts": 2, "strict": 1, "strict_rate": 0.5,
-        "ignoring_result_line": 1, "ignoring_result_line_rate": 0.5,
+        "non_refusal_attempts": 2, "outcome": 1, "outcome_rate": 0.5,
     }
     assert summary["tasks"]["mean_unique_call_sequences"] == 2
     assert (summary["infra"], summary["tasks"]["pass_and_fail"]) == (1, 1)

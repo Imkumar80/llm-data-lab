@@ -171,17 +171,36 @@ def _is_tool_compliant(trajectory: Trajectory) -> bool:
     return not unanswered
 
 
-def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
-    """Derive signals from the steps, keeping the scrubber's secret-leak flag."""
-    has_env_error = has_recovery = failed_before = False
+def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
+    """Return whether there was an environment error, and whether the run recovered.
+
+    An environment error is recovered only when the same tool later succeeds with the same
+    arguments, and every one of them must be. Without environment errors, a failure is
+    recovered by any later success, because the fix is usually a different call.
+    """
+    calls: dict[str, str] = {}
+    unresolved: set[str] = set()
+    has_env_error = failed_before = later_success = False
     for step in trajectory.steps:
+        for call in step.tool_calls:
+            calls[call.id] = canonical_json([call.name, call.arguments, call.raw_arguments])
         if step.role != "tool":
             continue
-        if observation_failed(trajectory, step):
-            failed_before = True
-        elif failed_before:
-            has_recovery = True
-        has_env_error = has_env_error or bool(ENV_ERROR_RE.search(step.content or ""))
+        # An answer without a known call can never be matched to a retry.
+        action = calls.get(step.tool_call_id or "", f"unknown:{step.idx}")
+        if ENV_ERROR_RE.search(step.content or ""):
+            has_env_error = True
+            unresolved.add(action)
+        elif not observation_failed(trajectory, step):
+            unresolved.discard(action)
+            later_success = later_success or failed_before
+        failed_before = failed_before or observation_failed(trajectory, step)
+    return has_env_error, not unresolved if has_env_error else later_success
+
+
+def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
+    """Derive signals from the steps, keeping the scrubber's secret-leak flag."""
+    has_env_error, has_recovery = _errors(trajectory)
     return TrajectorySignals(
         schema_valid=all(c.valid_schema for s in trajectory.steps for c in s.tool_calls),
         tool_compliant=_is_tool_compliant(trajectory),

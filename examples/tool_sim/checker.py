@@ -79,11 +79,15 @@ def check(task: Task, state: dict[str, Any], reply: str | None) -> list[str]:
     return problems
 
 
-def outcome_passed(problems: list[str]) -> bool:
-    """The second score: right final state and facts in a finished attempt, whatever the last
-    line says.
+def is_refusal(task_type: str) -> bool:
+    """Whether requests of this type must be refused."""
+    return task_type.startswith("decline_")
 
-    It is lenient on requests that should be refused: doing nothing leaves the right state, so
-    a refusal for the wrong reason also counts.
+
+def outcome_passed(task_type: str, problems: list[str]) -> bool | None:
+    """The second score: right final state and facts, whatever the last line says.
+
+    None for requests that must be refused: doing nothing leaves the right state, so only the
+    strict score means anything there.
     """
-    return RESULT_LINE_PROBLEMS.issuperset(problems)
+    return None if is_refusal(task_type) else RESULT_LINE_PROBLEMS.issuperset(problems)

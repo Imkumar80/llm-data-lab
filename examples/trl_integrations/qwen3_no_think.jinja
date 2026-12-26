@@ -3,7 +3,9 @@
     only on the last step of a finished conversation. Here every assistant turn has it, so the
     training tokens before each step equal the prompt the model saw when it wrote that step.
     The block comes before {% generation %} because the prompt supplies it: no loss on it.
-    Reasoning is not rendered; agent_data.py refuses rows that have it. -#}
+    Reasoning is not rendered; agent_data.py refuses rows that have it.
+    mark_tool_outputs only changes which tokens are marked, never the text. It exists to train
+    on tool outputs on purpose, as a control in experiments. -#}
 {%- if tools %}
     {{- '<|im_start|>system\n' }}
     {%- if messages[0].role == 'system' %}
@@ -60,7 +62,13 @@
             {{- '<|im_start|>user' }}
         {%- endif %}
         {{- '\n<tool_response>\n' }}
-        {{- content }}
+        {%- if mark_tool_outputs is defined and mark_tool_outputs %}
+            {%- generation %}
+            {{- content }}
+            {%- endgeneration %}
+        {%- else %}
+            {{- content }}
+        {%- endif %}
         {{- '\n</tool_response>' }}
         {%- if loop.last or (messages[loop.index0 + 1].role != "tool") %}
             {{- '<|im_end|>\n' }}

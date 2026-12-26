@@ -2,6 +2,7 @@
 
 import copy
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,7 @@ try:
     import agent_data
     import dpo
     import sft
+    import training_run
 finally:
     sys.path.pop(0)
 
@@ -94,6 +96,7 @@ def tiny_model(tokenizer):
 
 def arguments(output, *extra):
     parser = agent_data.build_parser("test", learning_rate=1e-2)
+    parser.set_defaults(train_on_tool_outputs=False)
     return parser.parse_args(
         ["--prepared", "unused", "--model", "tiny", "--revision", "abc", "--batch-size", "2",
          "--output-dir", str(output), "--max-steps", "2", "--lora-r", "2",
@@ -157,6 +160,23 @@ def test_reasoning_needs_the_thinking_template(tokenizer, stock_tokenizer):
     text = trained_text(tokenizer, item["input_ids"], item["assistant_masks"])
     assert text.startswith("<think>\nGOOD_THOUGHT\n</think>\n\n<tool_call>")
     assert text.endswith("<think>\n\n</think>\n\nANSWER<|im_end|>")
+
+
+def test_tool_outputs_are_trained_on_only_when_asked(tokenizer, encoder):
+    row = conversation(loss_masks=[0, 0, 0, 1, 1, 1, 0, 1])
+    with pytest.raises(ValueError, match="not from the assistant"):
+        agent_data.encode_sft([row], encoder, 4096)
+    (item,), _ = agent_data.encode_sft([row], encoder, 4096, train_on_tool_outputs=True)
+    text = trained_text(tokenizer, item["input_ids"], item["assistant_masks"])
+    assert text.startswith("TOOL_OUTPUT_1<tool_call>") and "TOOL_OUTPUT_2" in text
+    assert text.endswith("ANSWER<|im_end|>") and "<tool_response>" not in text
+    for hidden in ("TOOL_OUTPUT_3", "WRONG_STEP", "SYSTEM", "USER"):
+        assert hidden not in text
+    # Only the marks differ, never the tokens.
+    (usual,), _ = agent_data.encode_sft([conversation()], encoder, 4096)
+    assert usual["input_ids"] == item["input_ids"]
+    with pytest.raises(ValueError, match="not from the assistant"):
+        agent_data.message_masks(row["messages"], [1] * 8, train_on_tool_outputs=True)
 
 
 def test_rows_without_masks_train_on_every_assistant_step(tokenizer, encoder):
@@ -378,3 +398,58 @@ def test_every_training_prefix_equals_the_generation_prompt(encoder, tokenizer, 
         assert ids[:start] == prompt
         end = start + mask[start:].index(0)
         assert tokenizer.decode(ids[start:end]) == f"{output}<|im_end|>"
+
+
+def run_sft(tokenizer, exports, output, *extra, stop_at=None):
+    """Run what sft.py runs, optionally failing part-way like a killed process."""
+    from transformers import TrainerCallback
+
+    class Kill(TrainerCallback):
+        def on_step_end(self, args, state, control, **_):
+            if state.global_step == stop_at:
+                raise KeyboardInterrupt
+
+    data = exports / "sft_trl.parquet"
+    args = arguments(output, "--prepared", str(data), "--val-prepared", str(data),
+                     "--max-steps", "6", "--checkpoints", "3", *extra)
+    record, counts = training_run.start_record(args), {}
+    rows = agent_data.read_rows(data)
+    trainer = sft.build_trainer(args, rows, tiny_model(tokenizer), tokenizer, rows, counts)
+    trainer.add_callback(Kill())
+    training_run.train_and_record(trainer, args, record, counts)
+
+
+def test_a_killed_run_resumes_to_the_same_result(stock_tokenizer, exports, tmp_path):
+    from safetensors.torch import load_file
+
+    run_sft(copy.deepcopy(stock_tokenizer), exports, tmp_path / "whole")
+    broken = tmp_path / "broken"
+    with pytest.raises(KeyboardInterrupt):
+        run_sft(copy.deepcopy(stock_tokenizer), exports, broken, stop_at=5)
+    assert not json.loads((broken / "run_manifest.json").read_text())["finished"]
+    with pytest.raises(SystemExit, match="--resume"):
+        run_sft(copy.deepcopy(stock_tokenizer), exports, broken)
+    with pytest.raises(SystemExit, match="different settings"):
+        run_sft(copy.deepcopy(stock_tokenizer), exports, broken, "--resume", "--seed", "1")
+    # A half-written checkpoint must be ignored.
+    shutil.copytree(broken / "checkpoint-4", broken / "checkpoint-5")
+    (broken / "checkpoint-5/trainer_state.json").write_text("{")
+    run_sft(copy.deepcopy(stock_tokenizer), exports, broken, "--resume")
+
+    record = json.loads((broken / "run_manifest.json").read_text())
+    assert record["finished"] and [s["from_step"] for s in record["sessions"]] == [0, 4]
+    assert record["rows"]["train"]["trained_on_tokens"] > 0
+    whole, resumed = (
+        load_file(folder / "adapter_model.safetensors") for folder in (tmp_path / "whole", broken)
+    )
+    assert all(torch.allclose(whole[name], resumed[name], atol=1e-6) for name in whole)
+    with pytest.raises(SystemExit, match="finished run"):
+        run_sft(copy.deepcopy(stock_tokenizer), exports, broken, "--resume")
+
+    metrics = [json.loads(line) for line in (broken / "metrics.jsonl").read_text().splitlines()]
+    assert [row["step"] for row in metrics if "eval_loss" in row] == [0, 2, 4, 6]
+    for step in (2, 4, 6):
+        folder = tmp_path / "whole" / f"checkpoint-{step}"
+        assert (folder / "adapter_model.safetensors").exists()
+        assert (folder / "chat_template.jinja").exists()
+        assert (folder / "optimizer.pt").exists() == (step == 6)

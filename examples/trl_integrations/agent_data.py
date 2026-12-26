@@ -16,6 +16,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from training_run import step_options
+
 from llm_data_lab.pipeline import read_jsonl
 
 BUNDLED_TEMPLATE = Path(__file__).with_name("qwen3_no_think.jinja")
@@ -70,17 +72,22 @@ def clean_messages(messages: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     return cleaned
 
 
-def message_masks(messages: Sequence[dict[str, Any]], masks: Sequence[int] | None) -> list[int]:
+def message_masks(
+    messages: Sequence[dict[str, Any]], masks: Sequence[int] | None, *,
+    train_on_tool_outputs: bool = False,
+) -> list[int]:
     """Validate exported masks, or train on every assistant message when there are none."""
     assistant = [int(message["role"] == "assistant") for message in messages]
     if masks is None:
         return assistant
     if len(masks) != len(messages) or any(value not in (0, 1) for value in masks):
         raise ValueError("loss masks must hold one 0 or 1 per message")
-    if any(mask and not allowed for mask, allowed in zip(masks, assistant)):
+    roles = {"assistant", "tool"} if train_on_tool_outputs else {"assistant"}
+    if any(mask and message["role"] not in roles for message, mask in zip(messages, masks)):
         raise ValueError(
             "loss masks select a message that is not from the assistant; these scripts train "
-            "on assistant messages only, so curate with mask_tool_observations: true"
+            "on assistant messages only, so curate with mask_tool_observations: true. "
+            "--train-on-tool-outputs allows tool messages, for use as a control"
         )
     return list(masks)
 
@@ -125,6 +132,11 @@ class ConversationEncoder:
         self, messages: list[dict[str, Any]], masks: list[int], tools: list[Any] | None
     ) -> Encoded:
         """Return token IDs and a same-length 0/1 mask of the trained-on tokens."""
+        marked_roles = {"assistant"}
+        extra = {}
+        if any(mask and message["role"] == "tool" for message, mask in zip(messages, masks)):
+            marked_roles.add("tool")
+            extra["mark_tool_outputs"] = True
         # Leading whitespace would merge with the line breaks that end the prompt.
         messages = [
             {**message, "content": message["content"].lstrip()}
@@ -135,16 +147,16 @@ class ConversationEncoder:
         self._check_template(messages, tools)
         marked = self.tokenizer.apply_chat_template(
             messages, tools=tools, tokenize=True, return_dict=True,
-            return_assistant_tokens_mask=True,
+            return_assistant_tokens_mask=True, **extra,
         )
         ids = marked["input_ids"]
         token_mask = [int(value) for value in marked["assistant_masks"]]
 
-        # Each run of 1s is one assistant message, because its header is never marked.
+        # Each run of 1s is one message, because the text between messages is never marked.
         starts = [i for i, v in enumerate(token_mask) if v and (i == 0 or not token_mask[i - 1])]
-        wanted = [mask for message, mask in zip(messages, masks) if message["role"] == "assistant"]
+        wanted = [mask for message, mask in zip(messages, masks) if message["role"] in marked_roles]
         if len(starts) != len(wanted):
-            raise ValueError("the chat template did not mark every assistant message")
+            raise ValueError("the chat template did not mark every trained-on message")
         for start, mask in zip(starts, wanted):
             if not mask:
                 end = start
@@ -172,7 +184,8 @@ def _finish(rows: list[Any], total: int, counts: Counter[str]) -> None:
 
 
 def encode_sft(
-    rows: list[dict[str, Any]], encoder: ConversationEncoder, max_length: int
+    rows: list[dict[str, Any]], encoder: ConversationEncoder, max_length: int, *,
+    train_on_tool_outputs: bool = False,
 ) -> tuple[list[dict[str, list[int]]], Counter[str]]:
     """Build TRL's pre-tokenized SFT columns. Rows that do not fit are dropped, not cut."""
     encoded, counts = [], Counter()
@@ -181,7 +194,9 @@ def encode_sft(
             if not row.get("messages"):
                 raise ValueError("'messages' is missing or empty")
             messages = clean_messages(row["messages"])
-            masks = message_masks(messages, row.get("loss_masks"))
+            masks = message_masks(
+                messages, row.get("loss_masks"), train_on_tool_outputs=train_on_tool_outputs
+            )
             ids, mask = encoder.encode(messages, masks, _tools(row))
         except ValueError as exc:
             raise ValueError(f"Row {number}: {exc}") from exc
@@ -242,6 +257,12 @@ def build_parser(description: str, *, learning_rate: float) -> argparse.Argument
     parser.add_argument("--model", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--val-prepared", type=Path,
+                        help="export to compute the validation loss on; never dev or test tasks")
+    parser.add_argument("--checkpoints", type=int, default=10,
+                        help="evenly spaced checkpoints; optimizer state is kept in the last only")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue an unfinished run, or start it if there is none")
     parser.add_argument("--chat-template", type=Path,
                         help="template with generation markers; default: Qwen3 with thinking off")
     parser.add_argument("--max-length", type=int, default=4096, help="longer rows are dropped")
@@ -249,6 +270,8 @@ def build_parser(description: str, *, learning_rate: float) -> argparse.Argument
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--gradient-accumulation-steps", type=int, default=8)
+    parser.add_argument("--no-gradient-checkpointing", action="store_true",
+                        help="faster, but needs more GPU memory")
     parser.add_argument("--learning-rate", type=float, default=learning_rate)
     parser.add_argument("--lora-r", type=int, default=16, help="0 trains all weights")
     parser.add_argument("--lora-alpha", type=int, default=32)
@@ -273,9 +296,11 @@ def training_options(args: argparse.Namespace) -> dict[str, Any]:
         "gradient_accumulation_steps": args.gradient_accumulation_steps,
         "learning_rate": args.learning_rate,
         "bf16": bf16_supported(),
+        "gradient_checkpointing": not args.no_gradient_checkpointing,
         "logging_steps": 1 if 0 < args.max_steps <= 50 else 10,
         "seed": args.seed,
         "report_to": "none",
+        **step_options(args),
     }
 
 
