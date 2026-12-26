@@ -132,7 +132,7 @@ def run(output_dir: Path, *, train_stories: int = TRAIN_STORIES) -> dict[str, An
         raw_validation_path,
         [
             {"text": row["text"], "source": DATASET_ID, "source_row": index}
-            for index, row in enumerate(validation_source)
+            for index, row in enumerate(validation_rows)
         ],
     )
 
@@ -182,7 +182,7 @@ def run(output_dir: Path, *, train_stories: int = TRAIN_STORIES) -> dict[str, An
         per_device_eval_batch_size=8,
         learning_rate=5e-5,
         weight_decay=0.01,
-        warmup_ratio=0.03,
+        warmup_steps=3,
         lr_scheduler_type="cosine",
         optim="adamw_torch",
         eval_strategy="epoch",
@@ -283,7 +283,7 @@ def run(output_dir: Path, *, train_stories: int = TRAIN_STORIES) -> dict[str, An
             "gradient_accumulation_steps": 1,
             "learning_rate": 5e-5,
             "weight_decay": 0.01,
-            "warmup_ratio": 0.03,
+            "warmup_steps": 3,
             "scheduler": "cosine",
             "optimizer": "adamw_torch",
             "evaluation_strategy": "epoch",
