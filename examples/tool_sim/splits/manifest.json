@@ -1,0 +1,55 @@
+{
+  "train": {
+    "tasks": 1000,
+    "types": [
+      "buy_cheapest",
+      "cancel_by_product",
+      "cancel_order",
+      "change_address",
+      "decline_other_customer",
+      "decline_refund",
+      "decline_shipped",
+      "order_status",
+      "refund_item",
+      "replace_order",
+      "spend_total"
+    ],
+    "sha256": "759866a92782b02d41ac9f4213597941b16bc81e3b52b56d9c79459930806ffc"
+  },
+  "dev": {
+    "tasks": 200,
+    "types": [
+      "buy_cheapest",
+      "cancel_by_product",
+      "cancel_order",
+      "change_address",
+      "decline_other_customer",
+      "decline_refund",
+      "decline_shipped",
+      "order_status",
+      "refund_item",
+      "replace_order",
+      "spend_total"
+    ],
+    "sha256": "dc9be73980e33167df0cb7157bc5745f4852e74498067712d2b44cb106ffd363"
+  },
+  "test": {
+    "tasks": 500,
+    "types": [
+      "buy_cheapest",
+      "cancel_by_product",
+      "cancel_or_refund",
+      "cancel_order",
+      "change_address",
+      "decline_other_customer",
+      "decline_refund",
+      "decline_shipped",
+      "exchange_item",
+      "order_status",
+      "refund_item",
+      "replace_order",
+      "spend_total"
+    ],
+    "sha256": "1894c70f139d7fc0de33ab6d96b9bbf6c3c21e22588b87f7c0edfe8f1def6589"
+  }
+}

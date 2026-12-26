@@ -318,3 +318,45 @@ def test_model_cache_report(monkeypatch, capsys, tmp_path, wsl, disk, free_gb, e
     assert str(cache) in first and f"{free_gb} GB free" in first
     assert len(warnings) == len(expected)
     assert all(text in line for text, line in zip(expected, warnings))
+
+
+def test_simulator_prompts_match_training_except_the_empty_think_block(encoder, tokenizer):
+    """Compare what the model sees at each step of a run with what training renders there.
+
+    With thinking off, Qwen3's generation prompt adds an empty think block at every step, but
+    the template keeps it only on the last one. Anything else that differs is a bug.
+    """
+    sys.path.insert(0, str(ROOT / "examples/tool_sim"))
+    try:
+        import run_sim
+        import shop
+        import tasks
+    finally:
+        sys.path.pop(0)
+
+    task = tasks.build_task("change_address", 1)
+    attempt = run_sim.Attempt(task, 0, run_seed=1, fault_rate=0.0, max_turns=15)
+    outputs = [
+        "<tool_call>\n" + json.dumps({"name": name, "arguments": values}) + "\n</tool_call>"
+        for name, values in task.solution
+    ] + ["All moved.\nRESULT: DONE"]
+    seen = []
+    for output in outputs:
+        prompt = tokenizer.apply_chat_template(
+            attempt.request()[0], tools=shop.TOOLS, add_generation_prompt=True,
+            enable_thinking=False, tokenize=False,
+        )
+        seen.append((prompt, output))
+        attempt.receive(output, False)
+    assert attempt.stop == "final_reply"
+
+    messages = agent_data.clean_messages(run_sim.visible_messages(attempt.messages))
+    ids, mask = encoder.encode(messages, agent_data.message_masks(messages, None), shop.TOOLS)
+    starts = [i for i, value in enumerate(mask) if value and not mask[i - 1]]
+    assert len(starts) == len(seen)
+    think = "<think>\n\n</think>\n\n"
+    for number, (start, (prompt, output)) in enumerate(zip(starts, seen), 1):
+        end = start + mask[start:].index(0)
+        assert prompt == tokenizer.decode(ids[:start]) + think
+        kept = think if number == len(seen) else ""
+        assert tokenizer.decode(ids[start:end]) == f"{kept}{output}<|im_end|>"

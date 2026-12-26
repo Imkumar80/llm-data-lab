@@ -123,7 +123,7 @@ llm-data-lab dpo-prepare --input data/preferences.jsonl --output data/dpo.jsonl 
 llm-data-lab dpo-overlap --split train=data/dpo_train.jsonl --split validation=data/dpo_validation.jsonl
 ```
 
-See [data schemas and report contracts](docs/data_schemas.md) for fields, overflow behavior, and Python examples. Optional [TRL examples](examples/trl_integrations/README.md) train LoRA adapters on prepared data or curated agent traces with TRL's SFT and DPO trainers. The pinned [CPT smoke example](examples/cpt_smoke/README.md) is an opt-in GPU integration run, not a required install or unit test.
+See [data schemas and report contracts](docs/data_schemas.md) for fields, overflow behavior, and Python examples. Optional [TRL examples](examples/trl_integrations/README.md) train LoRA adapters on prepared data or curated agent traces with TRL's SFT and DPO trainers. The [simulated shop](examples/tool_sim/README.md) generates tool-calling traces with a code-checked pass or fail, for use with `ingest` and `curate`. The pinned [CPT smoke example](examples/cpt_smoke/README.md) is an opt-in GPU integration run, not a required install or unit test.
 
 ## Ingest agent traces
 
