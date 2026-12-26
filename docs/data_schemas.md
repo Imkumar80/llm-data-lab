@@ -44,7 +44,7 @@ Messages have `role` and `content`, plus `reasoning_content`, `tool_calls`, and 
 Before training:
 
 - Tool-call `arguments` are objects in JSONL but JSON strings in Parquet, because Parquet cannot store objects of varying shape. Many chat templates expect objects, so decode them with `json.loads` first.
-- TRL does not read `loss_masks`. For SFT, use `assistant_only_loss=True` or a custom collator. TRL's DPO loss covers the whole completion, including tool observations, unless you apply the masks yourself.
+- TRL does not read `loss_masks`. For SFT, use `assistant_only_loss=True` or a custom collator. TRL's DPO loss covers the whole completion, including tool observations, unless you apply the masks yourself. The [TRL examples](../examples/trl_integrations/README.md) apply the masks for both.
 
 DPO pairing skips failures whose prompt, tools, or declared tool names differ from every passing trajectory, and prompts containing redactions, because redaction can make different tasks look the same.
 
