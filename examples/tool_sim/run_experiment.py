@@ -81,7 +81,6 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
         for arm in SFT_ARMS:
             command = [
                 python, str(TRL / "sft.py"), "--prepared", str(files[arm]),
-                "--val-prepared", str(data / "curated_val" / "sft_trl.parquet"),
                 "--output-dir", str(adapters[arm]), *common, "--epochs", str(args.epochs),
                 "--learning-rate", str(args.learning_rate),
                 "--gradient-accumulation-steps", str(args.accumulation),
@@ -192,10 +191,12 @@ class Queue:
             saved = [int(p.name.split("-")[1]) for p in folder.glob("checkpoint-*")]
             nearest = min(saved, key=lambda step: (abs(step - total * share / 100), step))
             command[place] = str(folder / f"checkpoint-{nearest}")
-        if stage.name.startswith("train-curated_dpo"):
-            val = self.root / "data" / "curated_val" / "dpo_pairs.parquet"
+        if stage.name.startswith("train-"):
+            dpo = stage.name.startswith("train-curated_dpo")
+            name, file = ("val_pairs", "dpo_pairs") if dpo else ("val_sft", "sft_trl")
             counts = json.loads((self.root / "data" / "arms.json").read_text())
-            if counts["validation"]["val_pairs"]["rows"]:
+            if counts["validation"][name]["rows"]:
+                val = self.root / "data" / "curated_val" / f"{file}.parquet"
                 command += ["--val-prepared", str(val)]
         return command
 

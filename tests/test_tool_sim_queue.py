@@ -87,7 +87,7 @@ def test_every_arm_gets_the_same_settings(tmp_path):
     assert "--final-test" in {i.name: i for i in run_experiment.build_stages(args)}["eval-base"].command
 
 
-def test_curves_use_the_nearest_checkpoint_and_dpo_validates_only_with_pairs(queue, tmp_path):
+def test_curves_use_the_nearest_checkpoint_and_empty_validation_is_left_out(queue, tmp_path):
     folder = tmp_path / "adapter"
     for step in (10, 20, 30, 40):
         (folder / f"checkpoint-{step}").mkdir(parents=True)
@@ -97,7 +97,9 @@ def test_curves_use_the_nearest_checkpoint_and_dpo_validates_only_with_pairs(que
     (tmp_path / "data").mkdir()
     for rows in (0, 2):
         (tmp_path / "data/arms.json").write_text(
-            json.dumps({"validation": {"val_pairs": {"rows": rows}}})
+            json.dumps({"validation": {"val_pairs": {"rows": rows}, "val_sft": {"rows": rows}}})
         )
-        command = queue.adjust(Stage("train-curated_dpo-1", ["dpo"], tmp_path / "x"))
-        assert ("--val-prepared" in command) == bool(rows)
+        for name, file in (("curated_dpo", "dpo_pairs"), ("raw", "sft_trl")):
+            command = queue.adjust(Stage(f"train-{name}-1", ["train"], tmp_path / "x"))
+            assert ("--val-prepared" in command) == bool(rows)
+            assert not rows or command[-1].endswith(f"curated_val/{file}.parquet")

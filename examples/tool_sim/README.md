@@ -10,7 +10,7 @@ python examples/tool_sim/run_sim.py --model Qwen/Qwen3-4B --revision MODEL_COMMI
 python examples/tool_sim/report.py data/sim/pilot.jsonl
 
 llm-data-lab ingest data/sim/pilot.jsonl --adapter openai_jsonl -o data/sim/catalog.parquet
-llm-data-lab curate data/sim/catalog.parquet -c tests/fixtures/curate.example.yaml -o data/sim/curated
+llm-data-lab curate data/sim/catalog.parquet -c examples/tool_sim/curate.yaml -o data/sim/curated
 ```
 
 Running the same `run_sim.py` command again continues where it stopped. It refuses to continue a file that was started with different settings, which it keeps in `*.run.json`. `--retry-infra` repeats attempts that ended in a harness error.
@@ -20,26 +20,44 @@ Running the same `run_sim.py` command again continues where it stopped. It refus
 - **`shop.py`**: the tools, their JSON schemas, the business rules, and optional faults. The shop enforces some rules itself (a shipped order cannot be cancelled). It leaves others to the agent (order ownership, the refund window, final-sale products), so a model can break them and be caught.
 - **`tasks.py`**: 13 seeded task types. Every task has its own shop data and a unique first message, because `task_hash` is computed from that message. Customers are identified by ID only, since the scrubber redacts emails and phone numbers.
 - **`checker.py`**: compares the final orders and customers with the expected ones, then checks the final reply for the required facts and a last line of `RESULT: DONE` or `RESULT: DECLINED` with the right reason code. The code matters: without it, a model that fails by accident on a request it should refuse would pass. It ignores address case and punctuation, and number formatting. It does not judge the rest of the wording, so a reply with a correct last line and facts can still contain a false statement.
-- **`run_sim.py`**: runs the attempts in batches. Each has its own random seed. Every attempt is saved, with malformed tool calls as the model produced them (`raw_output` holds the full text of each turn). A crash in our code is `INFRA`; running out of turns or tokens is a failure.
-- **Faults** are off by default. `--fault-every N` makes tool calls in every N-th task fail at random with a timeout, HTTP 429, or HTTP 503. The model sees only the error; the trace also records `injected_fault`.
+- **`run_sim.py`**: runs the attempts in batches, reusing the shared start of the prompt and grouping prompts of similar length. Each has its own random seed. Every attempt is saved, with malformed tool calls as the model produced them (`raw_output` holds the full text of each turn). A crash in our code is `INFRA`; running out of turns or tokens is a failure.
+- **Faults** are off by default. `--fault-every N` picks one random task in every N of the same type and makes its tool calls fail at random with a timeout, HTTP 429, or HTTP 503. The model sees only the error; the trace also records `injected_fault`.
 
 ## Splits
 
-`splits/` holds fixed lists of 1,000 train, 200 dev, and 500 test tasks, with checksums. No `task_hash` appears twice. `exchange_item` and `cancel_or_refund` occur only in the test list. Generate training data only from `train`. Dev and test share the wording templates of the train tasks for the other 11 types, so only the two held-out types test new kinds of request.
+`splits/` holds fixed lists of 2,000 train, 200 dev, and 500 test tasks, with checksums. No `task_hash` appears twice. `exchange_item` and `cancel_or_refund` occur only in the test list. Generate training data only from `train`. Dev and test share the wording templates of the train tasks for the other 11 types, so only the two held-out types test new kinds of request.
 
 `python examples/tool_sim/tasks.py` checks the lists. After changing a task type, rebuild them with `--write`; results from before and after are then not comparable.
 
 ## Known limits
 
-- **Thinking is off, and training renders one thing differently.** Qwen3's generation prompt then puts an empty `<think>` block before every step, but its template keeps that block only on the last step of a finished conversation. The training scripts use that template, so earlier steps are trained without the block that the model sees when it runs. `tests/test_trl_integrations.py` checks that this is the only difference.
-- **The example curate config discards more than it may seem to.** Its `infra_failure` rule matches the injected faults, so it drops those attempts even when the model retried and passed. Its `too_few_turns` rule drops attempts that never called a tool, including false claims of success.
+- **Thinking is off.** Generation, training, and evaluation use `qwen3_no_think.jinja`, which puts an empty think block on every assistant step and keeps it out of the loss. `tests/test_trl_integrations.py` checks that each training prefix equals the generation prompt.
+- **Refusals are rare in the passing attempts.** Qwen3-4B almost never passes the three `decline_*` types, so training only on its passing attempts teaches very little about refusing.
+- **`curate.yaml`** quarantines an attempt as `INFRA` only when an environment error was never followed by a successful retry of the same call. `too_few_turns` drops attempts that never called a tool.
+- **The second score** ignores the `RESULT` line. It covers only requests that can be completed, because doing nothing would pass a request that should be refused.
+
+## Experiment
+
+`run_experiment.py` generates attempts, builds the training sets with `make_arms.py`, trains and evaluates every arm, and compares them with `compare.py`. It can be stopped and started again. Dev is the default; the test split needs `--eval-split test` and is for one final run.
+
+| Arm | Training data |
+|---|---|
+| `base` | none |
+| `raw` | all attempts, loss also on tool outputs |
+| `raw_part` | a random part of `raw` with about as many trained-on tokens as `curated` |
+| `passes` | passing attempts, tool outputs masked |
+| `curated` | full `ingest` and `curate` |
+| `curated_dpo` | `curated`, then DPO on curated pairs |
 
 ## Pilot
 
-Qwen3-4B at revision `1cfa9a7208912126459214e8b04321603b3df60c`, thinking off, first 30 train tasks, 4 attempts each, faults on for 10 tasks (seed 42). This only checks the setup: it covers few tasks per type.
+Qwen3-4B at revision `1cfa9a7208912126459214e8b04321603b3df60c`, thinking off, first 60 train tasks, 4 attempts each, faults on for a random third of the tasks of each type (seed 42). This checks the setup only.
 
-- 43 of 120 attempts passed (36%): 39 of 80 without faults and 4 of 40 on fault tasks, which also have a different mix of types. No attempt that was hit by a fault passed.
-- Pass rates by type ran from 0% (`refund_item`, `replace_order`, `decline_refund`, `decline_other_customer`) to 100% (`buy_cheapest`). In the first three, the model usually made up a product ID instead of looking it up.
-- Only 5 of 30 tasks had both a pass and a fail. Repeated attempts were often identical, so more tasks help more than more attempts.
-- With the example config, `curate` kept 15 SFT rows and 3 DPO pairs.
-- Conversations had a median of 1,462 tokens and a maximum of 3,044.
+| | Temperature 0.7 | Temperature 1.0 |
+|---|---|---|
+| Strict passes | 108 of 240 | 109 of 240 |
+| Different call sequences per task | 1.47 of 4 | 1.57 of 4 |
+| Passes on the three `decline_*` types | 0 | 3 |
+
+- Two reviewers read 40 attempts without seeing the verdicts and agreed with the checker on all 40.
+- Repeated attempts are often identical, so more tasks help more than more attempts.
