@@ -118,13 +118,17 @@ def start_record(args: Any) -> dict[str, Any]:
     path = output / RECORD
     if path.exists():
         previous = json.loads(path.read_text(encoding="utf-8"))
-        if previous["finished"]:
-            raise SystemExit(f"{output} holds a finished run; use another --output-dir")
         if not args.resume:
-            raise SystemExit(f"{output} holds an unfinished run; add --resume to continue it")
+            state = "a finished run; use another --output-dir"
+            if not previous["finished"]:
+                state = "an unfinished run; add --resume to continue it"
+            raise SystemExit(f"{output} holds {state}")
         for name in ("settings", "data_sha256"):
             if previous[name] != record[name]:
                 raise SystemExit(f"{output} was started with different {name}")
+        if previous["finished"]:
+            print(f"{output} is already finished; nothing to do")
+            raise SystemExit(0)
         record["sessions"] = previous["sessions"]
     elif output.exists() and any(output.iterdir()):
         raise SystemExit(f"{output} is not empty and has no {RECORD}")

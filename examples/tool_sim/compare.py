@@ -94,12 +94,13 @@ def load_arms(paths: dict[str, Path], *, final_test: bool = False) -> dict[str, 
 def load_seeds(paths: dict[str, list[Path]], *, final_test: bool = False) -> dict[str, list[Any]]:
     """Read arms with one file per training seed, renumbering attempts so that all count.
 
-    An arm with a single file, such as the untrained model, is repeated for every seed, which
+    The untrained model, "base", may have a single file. It is repeated for every seed, which
     changes neither its value nor its interval.
     """
     seeds = max(map(len, paths.values()))
-    if any(len(files) not in (1, seeds) for files in paths.values()):
-        raise ValueError(f"every arm needs 1 or {seeds} files, one per training seed")
+    if any(len(files) != seeds for name, files in paths.items()
+           if name != "base" or len(files) != 1):
+        raise ValueError(f"every trained arm needs {seeds} files, one per training seed")
     flat = {f"{name}#{i}": path for name, files in paths.items() for i, path in enumerate(files)}
     loaded = load_arms(flat, final_test=final_test)
     return {

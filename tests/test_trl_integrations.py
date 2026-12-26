@@ -444,7 +444,10 @@ def test_a_killed_run_resumes_to_the_same_result(stock_tokenizer, exports, tmp_p
     )
     assert all(torch.allclose(whole[name], resumed[name], atol=1e-6) for name in whole)
     with pytest.raises(SystemExit, match="finished run"):
+        run_sft(copy.deepcopy(stock_tokenizer), exports, broken)
+    with pytest.raises(SystemExit) as nothing_to_do:
         run_sft(copy.deepcopy(stock_tokenizer), exports, broken, "--resume")
+    assert nothing_to_do.value.code == 0
 
     metrics = [json.loads(line) for line in (broken / "metrics.jsonl").read_text().splitlines()]
     assert [row["step"] for row in metrics if "eval_loss" in row] == [0, 2, 4, 6]

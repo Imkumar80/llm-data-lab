@@ -20,7 +20,7 @@ finally:
 def queue(tmp_path, monkeypatch):
     monkeypatch.setattr(run_experiment.time, "sleep", lambda _: None)
     monkeypatch.setattr(Queue, "wait_for_gpu", lambda self: None)
-    return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev"))
+    return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev", seeds=[1, 2]))
 
 
 def stage(root, name, script, needs=()):
@@ -97,9 +97,48 @@ def test_curves_use_the_nearest_checkpoint_and_empty_validation_is_left_out(queu
     (tmp_path / "data").mkdir()
     for rows in (0, 2):
         (tmp_path / "data/arms.json").write_text(
-            json.dumps({"validation": {"val_pairs": {"rows": rows}, "val_sft": {"rows": rows}}})
+            json.dumps({"validation": dict.fromkeys(
+                ("val_pairs", "val_sft"), {"rows": rows, "rows_dropped_for_length": 0})})
         )
         for name, file in (("curated_dpo", "dpo_pairs"), ("raw", "sft_trl")):
             command = queue.adjust(Stage(f"train-{name}-1", ["train"], tmp_path / "x"))
             assert ("--val-prepared" in command) == bool(rows)
             assert not rows or command[-1].endswith(f"curated_val/{file}.parquet")
+
+
+def test_comparison_uses_only_seeds_that_every_arm_finished(queue, tmp_path):
+    (tmp_path / "eval").mkdir()
+
+    def finish(*names):
+        for name in names:
+            (tmp_path / f"eval/{name}.jsonl").touch()
+            (tmp_path / f"stages/eval-{name}.json").touch()
+
+    def arms():
+        command = queue.compare_command("eval", tmp_path / "out")
+        chosen = [command[i + 1] for i, part in enumerate(command) if part == "--arm"]
+        return {item.partition("=")[0]: item.count(".jsonl") for item in chosen}
+
+    trained = run_experiment.ARMS[1:]
+    finish("base", "curated-1", "raw-1")
+    assert arms() == {"base": 1, "raw": 1, "curated": 1}
+    finish(*(f"{arm}-1" for arm in trained), "curated-2")
+    assert arms() == dict.fromkeys(run_experiment.ARMS, 1)
+    finish(*(f"{arm}-2" for arm in trained))
+    assert arms() == {"base": 1, **dict.fromkeys(trained, 2)}
+
+
+def test_an_error_before_a_stage_does_not_end_the_queue(queue, tmp_path):
+    broken = Stage("train-raw-1", ["true"], tmp_path / "x")  # arms.json does not exist.
+    assert not queue.run([broken, stage(tmp_path, "later", f"touch {tmp_path}/later.out")])
+    log = (tmp_path / "queue.log").read_text()
+    assert log.count("FAILED train-raw-1 before starting") == 3 and "done later" in log
+
+
+def test_remaining_harness_errors_are_reported(queue, tmp_path):
+    row = {"task_id": "t", "attempt": 0, "verdict": "INFRA"}
+    text = json.dumps(row) + "\\n"
+    item = Stage("eval-base", ["sh", "-c", f"printf '{text}' > {tmp_path}/e.jsonl"],
+                 tmp_path / "e.jsonl")
+    assert queue.run([item])
+    assert "WARNING eval-base: 1 attempts" in (tmp_path / "queue.log").read_text()

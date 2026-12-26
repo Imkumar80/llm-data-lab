@@ -239,18 +239,26 @@ def build(traces: list[Row], config: Path, encoder: ConversationEncoder, folder:
 def make_arms(traces: Path, config: Path, encoder: ConversationEncoder, output: Path, *,
               val_tasks: int, seed: int, max_length: int, **details: Any) -> dict[str, Any]:
     """Build everything beside ``output`` and move it into place when it is complete."""
-    if output.exists():
-        raise ValueError(f"{output} already exists; choose a new directory")
     if (split := read_run(traces).get("split")) != "train":
         raise ValueError(f"{traces} comes from the {split} split; only train may be trained on")
     settings = {"val_tasks": val_tasks, "seed": seed, "max_length": max_length}
+    header = {
+        "settings": {**details, **settings},
+        "inputs": {str(path): sha256_file(path) for path in (traces, config)},
+    }
+    if output.exists():
+        summary_path = output / "arms.json"
+        previous = json.loads(summary_path.read_text("utf-8")) if summary_path.exists() else {}
+        if any(previous.get(name) != value for name, value in header.items()):
+            raise ValueError(f"{output} already exists; choose a new directory")
+        print(f"{output} was already built from the same inputs")
+        return previous
     output.parent.mkdir(parents=True, exist_ok=True)
     staging = output.with_name(f".{output.name}.{uuid.uuid4().hex}.tmp")
     staging.mkdir()
     try:
         summary = {
-            "settings": {**details, **settings},
-            "inputs": {str(path): sha256_file(path) for path in (traces, config)},
+            **header,
             **build(read_attempts(traces), config, encoder, staging, **settings),
         }
         text = json.dumps(summary, indent=2) + "\n"
