@@ -230,12 +230,23 @@ def test_structural_dedup_keeps_trajectories_with_ambiguous_tasks(task):
 
 
 def test_loss_masks_train_only_on_assistant_steps():
-    trajectory = make("a", steps=[Step(idx=0, role="system"), *attempt("c", "ok", loss_mask=0)])
+    trajectory = make("a", steps=[Step(idx=0, role="system"), *attempt("c", "ok")])
     result, _ = operate(trajectory)
     assert [(s.role, s.loss_mask) for s in result.steps] == [
         ("user", 0), ("system", 0), ("assistant", 1), ("tool", 0),
     ]
     assert operate(trajectory, mask_tool_observations=False)[0].steps == trajectory.steps
+
+
+def test_masked_assistant_steps_stay_masked():
+    steps = [
+        Step(idx=0, role="user", content="task"),
+        Step(idx=1, role="assistant", content="wrong", loss_mask=0),
+        Step(idx=2, role="assistant", content="right"),
+    ]
+    result, _ = operate(make("a", steps=steps), mask_tool_observations=True)
+    masks = {step.content: step.loss_mask for step in result.steps if step.role == "assistant"}
+    assert masks == {"wrong": 0, "right": 1}
 
 
 def test_identical_failing_retries_collapse_to_the_final_attempt():

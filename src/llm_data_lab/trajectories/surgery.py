@@ -86,8 +86,8 @@ def operate(
             if metadata:
                 result.extra["step_metadata"] = renumbered
     for step in result.steps:
-        if mask_tool_observations:
-            step.loss_mask = 1 if step.role == "assistant" else 0
+        if mask_tool_observations and step.role != "assistant":
+            step.loss_mask = 0
         if strip_thinking and step.thinking is not None:
             step.thinking = None
             changes["thinking_steps_stripped"] += 1
