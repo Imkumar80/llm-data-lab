@@ -3,6 +3,7 @@
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -289,3 +290,31 @@ def test_dpo_accepts_plain_text_pairs(tokenizer, tmp_path):
     ]
     assert texts == ["good<|im_end|>", "bad<|im_end|>"]
     trainer.train()
+
+
+@pytest.mark.parametrize(
+    ("wsl", "disk", "free_gb", "expected"),
+    [
+        (False, "root", 500, []),
+        (False, "root", 5, ["less than"]),
+        (True, "other", 500, []),
+        (True, "c", 500, ["is on C:"]),
+        (True, "root", 5, ["less than", "WSL Linux disk"]),
+    ],
+)
+def test_model_cache_report(monkeypatch, capsys, tmp_path, wsl, disk, free_gb, expected):
+    c_drive = tmp_path / "c"
+    disks = {c_drive: "c", Path("/"): "root"}
+    cache = tmp_path / "not" / "created"
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(agent_data, "_on_wsl", lambda: wsl)
+    monkeypatch.setattr(agent_data, "_c_drive", lambda: c_drive)
+    monkeypatch.setattr(agent_data, "_same_disk", lambda _, other: disks[other] == disk)
+    monkeypatch.setattr(
+        agent_data.shutil, "disk_usage", lambda _: SimpleNamespace(free=free_gb * 1e9)
+    )
+    agent_data.report_model_cache()
+    first, *warnings = capsys.readouterr().out.splitlines()
+    assert str(cache) in first and f"{free_gb} GB free" in first
+    assert len(warnings) == len(expected)
+    assert all(text in line for text, line in zip(expected, warnings))

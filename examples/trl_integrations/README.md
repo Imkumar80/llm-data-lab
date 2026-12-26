@@ -14,6 +14,8 @@ python examples/trl_integrations/dpo.py \
 
 Both train a LoRA adapter by default; `--lora-r 0` trains all weights. BF16 is used when the GPU supports it. With `--adapter`, DPO continues that adapter and uses a frozen copy as the reference model, which TRL also saves under `ref/`. Without it, DPO starts a new adapter from the base model. See `--help` for the other options.
 
+Before loading a model, both scripts print the Hugging Face cache path and its free space, and warn when space is low. On WSL they also warn when the cache is on `C:` or on the Linux disk, which is a file on a Windows drive. Set `HF_HUB_CACHE` to move the cache.
+
 ## What the model sees and trains on
 
 - **Tools:** definitions in `tools` go into the prompt through the chat template. If rows call tools that have no definitions, the script prints how many.

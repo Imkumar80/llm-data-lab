@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import shutil
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
@@ -17,6 +19,7 @@ from typing import Any
 from llm_data_lab.pipeline import read_jsonl
 
 BUNDLED_TEMPLATE = Path(__file__).with_name("qwen3_generation.jinja")
+LOW_SPACE_GB = 20
 Encoded = tuple[list[int], list[int]]
 
 
@@ -272,6 +275,48 @@ def lora_config(args: argparse.Namespace) -> Any:
         target_modules="all-linear",
         revision=args.revision,
     )
+
+
+def _on_wsl() -> bool:
+    return "microsoft" in platform.release().lower()
+
+
+def _c_drive() -> Path | None:
+    """Find where WSL mounts the Windows C: drive."""
+    for line in Path("/proc/mounts").read_text(encoding="utf-8").splitlines():
+        source, target, _, options = line.split()[:4]
+        if source.upper().startswith("C:") or "path=C:" in options:
+            return Path(target)
+    return None
+
+
+def _same_disk(first: Path, second: Path) -> bool:
+    return first.stat().st_dev == second.stat().st_dev
+
+
+def report_model_cache() -> None:
+    """Print where models are downloaded and warn about space before loading one."""
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    cache = Path(HF_HUB_CACHE).expanduser().resolve()
+    existing = next(path for path in (cache, *cache.parents) if path.exists())
+    free_gb = shutil.disk_usage(existing).free / 1e9
+    print(f"Model cache: {cache} ({free_gb:.0f} GB free)")
+    if free_gb < LOW_SPACE_GB:
+        print(f"WARNING: less than {LOW_SPACE_GB} GB is free for the model cache")
+    if not _on_wsl():
+        return
+    c_drive = _c_drive()
+    if c_drive is not None and _same_disk(existing, c_drive):
+        print("WARNING: the model cache is on C:; set HF_HUB_CACHE to use another drive")
+    elif _same_disk(existing, Path("/")):
+        message = (
+            "WARNING: the model cache is on the WSL Linux disk, a file on a Windows drive "
+            "(usually C:), so the real limit is that drive's free space"
+        )
+        if c_drive is not None:
+            message += f"; C: has {shutil.disk_usage(c_drive).free / 1e9:.0f} GB free"
+        print(f"{message}. Set HF_HUB_CACHE to use another drive")
 
 
 def load_model(args: argparse.Namespace, *, frozen_base: bool) -> Any:
