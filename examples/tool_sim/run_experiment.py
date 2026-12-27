@@ -80,13 +80,12 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
     # Every arm of one seed is trained and evaluated before the next seed starts.
     for seed in args.seeds:
         adapters = {arm: args.checkpoints_root / arm / f"seed-{seed}" for arm in ARMS[1:]}
-        common = [*model, "--resume", "--seed", str(seed), "--max-length", str(args.max_length),
-                  "--batch-size", str(args.batch_size), "--no-gradient-checkpointing"]
+        common = [*model, "--resume", "--seed", str(seed), "--max-length", str(args.max_length)]
         for arm in SFT_ARMS:
             command = [
                 python, str(TRL / "sft.py"), "--prepared", str(files[arm]),
                 "--output-dir", str(adapters[arm]), *common, "--epochs", str(args.epochs),
-                "--learning-rate", str(args.learning_rate),
+                "--learning-rate", str(args.learning_rate), "--batch-size", str(args.batch_size),
                 "--gradient-accumulation-steps", str(args.accumulation),
             ]
             if arm.startswith("raw"):
@@ -98,6 +97,7 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
             "--adapter", str(adapters["curated"]), "--output-dir", str(adapters["curated_dpo"]),
             *common, "--epochs", str(args.dpo_epochs),
             "--learning-rate", str(args.dpo_learning_rate),
+            "--batch-size", str(args.dpo_batch_size),
             "--gradient-accumulation-steps", str(args.dpo_accumulation),
         ]
         stages.append(Stage(f"train-curated_dpo-{seed}", command,
@@ -313,7 +313,9 @@ def main() -> None:
     parser.add_argument("--accumulation", type=int, default=4)
     parser.add_argument("--dpo-epochs", type=float, default=3)
     parser.add_argument("--dpo-learning-rate", type=float, default=2e-5)
-    parser.add_argument("--dpo-accumulation", type=int, default=4)
+    parser.add_argument("--dpo-batch-size", type=int, default=1,
+                        help="pairs; each needs the memory of about four SFT rows")
+    parser.add_argument("--dpo-accumulation", type=int, default=8)
     parser.add_argument("--extras", action="store_true",
                         help="also evaluate with faults on and at 25/50/75%% of training")
     parser.add_argument("--min-free", nargs="*", default=[], metavar="PATH=GB",

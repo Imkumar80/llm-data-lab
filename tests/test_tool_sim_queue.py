@@ -59,7 +59,8 @@ def test_every_arm_gets_the_same_settings(tmp_path):
         root=tmp_path, checkpoints_root=tmp_path / "ck", model="m", revision="r", train_tasks=9,
         val_tasks=2, attempts=4, temperature=0.7, eval_temperature=0.7, eval_split="dev",
         eval_tasks=200, eval_attempts=1, seeds=[1, 2], max_length=99, epochs=3, learning_rate=1e-4,
-        batch_size=2, accumulation=4, dpo_epochs=1, dpo_learning_rate=1e-5, dpo_accumulation=1,
+        batch_size=2, accumulation=4, dpo_epochs=1, dpo_learning_rate=1e-5, dpo_batch_size=1,
+        dpo_accumulation=1,
         extras=True,
     )
     stages = {item.name: item for item in run_experiment.build_stages(args)}

@@ -297,7 +297,7 @@ def training_options(args: argparse.Namespace) -> dict[str, Any]:
         "learning_rate": args.learning_rate,
         "bf16": bf16_supported(),
         "gradient_checkpointing": not args.no_gradient_checkpointing,
-        "logging_steps": 1 if 0 < args.max_steps <= 50 else 10,
+        "logging_steps": 1,
         "seed": args.seed,
         "report_to": "none",
         **step_options(args),
