@@ -339,6 +339,9 @@ def load_generator(
             )
             return scores.float() - torch.log(-torch.log(noise.clamp(1e-20, 1 - 1e-7)))
 
+    # WSL moves data to system memory when the GPU is full, which is about 100 times slower.
+    # Below this limit PyTorch releases its unused blocks first, or raises an error.
+    torch.cuda.set_per_process_memory_fraction(0.9)
     tokenizer = AutoTokenizer.from_pretrained(model_name, revision=revision, padding_side="left")
     tokenizer.chat_template = TEMPLATE.read_text(encoding="utf-8")
     model = AutoModelForCausalLM.from_pretrained(
@@ -385,6 +388,18 @@ def load_generator(
                 ),
             )[:, len(padded[0]):].tolist()
 
+    def generate_split(prompts: list[list[int]], seeds: list[int]) -> list[list[int]]:
+        """Halve a batch that does not fit; seeds belong to prompts, so sampling is the same."""
+        try:
+            return generate_batch(prompts, seeds)
+        except torch.OutOfMemoryError:
+            if len(prompts) == 1:
+                raise
+        torch.cuda.empty_cache()
+        half = len(prompts) // 2
+        return [*generate_split(prompts[:half], seeds[:half]),
+                *generate_split(prompts[half:], seeds[half:])]
+
     def generate(requests: list[tuple[list[dict[str, Any]], int]]) -> Any:
         prompts = [
             tokenizer.apply_chat_template(
@@ -396,7 +411,7 @@ def load_generator(
         results: list[Any] = [None] * len(prompts)
         for first in range(0, len(order), batch_size):
             part = order[first : first + batch_size]
-            outputs = generate_batch([prompts[i] for i in part], [requests[i][1] for i in part])
+            outputs = generate_split([prompts[i] for i in part], [requests[i][1] for i in part])
             for i, ids in zip(part, outputs):
                 end = next((n for n, token in enumerate(ids) if token in stop_ids), None)
                 kept = ids if end is None else ids[:end]
