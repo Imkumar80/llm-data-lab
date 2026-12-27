@@ -129,6 +129,7 @@ def test_arms_hold_the_same_attempts_and_the_last_retry_wins(built, traces):
         for name, items in rows.items()
     }
     assert all(found <= kept.keys() for found in ids.values())
+    assert ids["passes_part"] <= ids["passes"]
     assert ids["raw_part"] | ids["passes"] | ids["curated"] | ids["pairs"] <= ids["raw"]
     assert ids["curated"] <= ids["passes"]
     assert not any(name.endswith("-a3") for name in ids["raw"])
@@ -144,7 +145,7 @@ def test_arms_hold_the_same_attempts_and_the_last_retry_wins(built, traces):
 
 def test_only_the_raw_arms_train_on_tool_outputs(built, encoder):
     _, _, rows = built
-    for name in ("raw", "raw_part", "passes", "curated"):
+    for name in ("raw", "raw_part", "passes", "passes_part", "curated"):
         wanted = {"assistant", "tool"} if name.startswith("raw") else {"assistant"}
         for row in rows[name]:
             assert {m["role"] for m, mask in zip(row["messages"], row["loss_masks"]) if mask} == (
@@ -158,11 +159,20 @@ def test_only_the_raw_arms_train_on_tool_outputs(built, encoder):
     make_arms.encode_sft(rows["passes"][:1], encoder, LIMIT)
 
 
-def test_raw_part_has_about_as_many_trained_tokens_as_curated(built):
+@pytest.mark.parametrize("name, source", [("raw_part", "raw"), ("passes_part", "passes")])
+def test_parts_have_about_as_many_trained_tokens_as_curated(built, name, source):
     _, summary, rows = built
-    part, curated = (summary["arms"][name]["trained_tokens"] for name in ("raw_part", "curated"))
+    part, curated = (summary["arms"][arm]["trained_tokens"] for arm in (name, "curated"))
     assert abs(part - curated) / curated < 0.02
-    assert 0 < len(rows["raw_part"]) < len(rows["raw"])
+    assert 0 < len(rows[name]) <= len(rows[source])
+
+
+def test_unsafe_changes_are_counted():
+    rows = attempts([False] * 3, "decline_refund")
+    for row, problems in zip(rows, (["unwanted_change"], ["missing_change"], ["wrong_change"])):
+        row["problems"] = problems
+    totals = compare.task_totals(rows)
+    assert compare.estimate(totals, compare.UNSAFE)["value"] == pytest.approx(2 / 3)
 
 
 def test_rows_over_the_limit_are_counted_and_not_picked():

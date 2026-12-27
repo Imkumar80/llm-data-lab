@@ -6,6 +6,7 @@
 
 raw: every attempt, trained on assistant and tool messages. raw_part: a random part of raw with
 about as many trained-on tokens as curated. passes: passing attempts, assistant messages only.
+passes_part: a random part of passes, cut like raw_part.
 curated and pairs: the SFT and DPO exports of the real ingest and curate steps. Validation tasks
 are chosen once and are in none of them.
 """
@@ -107,14 +108,16 @@ def token_sizes(name: str, rows: list[Row], encoder: ConversationEncoder) -> Siz
     return sizes
 
 
-def pick_part(sizes: Sizes, target: int, max_length: int, seed: int) -> list[int]:
+def pick_part(
+    sizes: Sizes, target: int, max_length: int, seed: int, name: str = "raw_part"
+) -> list[int]:
     """Pick random rows that together have about ``target`` trained-on tokens.
 
     Rows are taken in random order until the next one would pass the target. Then the one
     remaining row that ends closest to it is added, if any improves the match.
     """
     order = [i for i, (length, _, _) in enumerate(sizes) if length <= max_length]
-    random.Random(f"raw_part:{seed}").shuffle(order)
+    random.Random(f"{name}:{seed}").shuffle(order)
     picked, missing = [], target
     while order and sizes[order[0]][2] <= missing:
         picked.append(order.pop(0))
@@ -203,11 +206,16 @@ def build(traces: list[Row], config: Path, encoder: ConversationEncoder, folder:
     curated_sizes = token_sizes("curated", curated["sft_trl"][1], encoder)
     target = sum(trained for length, _, trained in curated_sizes if length <= max_length)
     part = pick_part(raw_sizes, target, max_length, seed)
+    passed = [make_row(trace, {"assistant"}) for trace in passes]
+    passed_sizes = token_sizes("passes", passed, encoder)
+    passed_part = pick_part(passed_sizes, target, max_length, seed, "passes_part")
     sets: dict[str, tuple[Path, list[Row], Sizes | None]] = {
         "raw": (folder / "raw.jsonl", raw, raw_sizes),
         "raw_part": (folder / "raw_part.jsonl", [raw[i] for i in part],
                      [raw_sizes[i] for i in part]),
-        "passes": (folder / "passes.jsonl", [make_row(t, {"assistant"}) for t in passes], None),
+        "passes": (folder / "passes.jsonl", passed, passed_sizes),
+        "passes_part": (folder / "passes_part.jsonl", [passed[i] for i in passed_part],
+                        [passed_sizes[i] for i in passed_part]),
         "curated": (*curated["sft_trl"], curated_sizes),
         "pairs": (*curated["dpo_pairs"], None),
         "val_sft": (*validation["sft_trl"], None),

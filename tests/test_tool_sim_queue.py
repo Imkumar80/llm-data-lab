@@ -20,7 +20,8 @@ finally:
 def queue(tmp_path, monkeypatch):
     monkeypatch.setattr(run_experiment.time, "sleep", lambda _: None)
     monkeypatch.setattr(Queue, "wait_for_gpu", lambda self: None)
-    return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev", seeds=[1, 2]))
+    return Queue(SimpleNamespace(root=tmp_path, log=None, min_free=[], eval_split="dev", seeds=[1, 2],
+                                 stall_minutes=10, time_limit=[]))
 
 
 def stage(root, name, script, needs=()):
@@ -38,8 +39,8 @@ def test_failed_stages_are_retried_and_only_block_what_needs_them(queue, tmp_pat
     ]
     assert not queue.run(stages)
     log = (tmp_path / "queue.log").read_text()
-    assert "FAILED flaky (exit 1, try 1 of 3)" in log and "done flaky" in log
-    assert log.count("FAILED broken (exit 3") == 3 and log.count("FAILED silent (exit 0") == 3
+    assert "FAILED flaky (exit 1, try 1 of 2)" in log and "done flaky" in log
+    assert log.count("FAILED broken (exit 3") == 2 and log.count("FAILED silent (exit 0") == 2
     assert "SKIPPED blocked: needs broken" in log and "gaps" in log
     # Running again repeats only what did not finish.
     assert not queue.run(stages)
@@ -133,7 +134,7 @@ def test_an_error_before_a_stage_does_not_end_the_queue(queue, tmp_path):
     broken = Stage("train-raw-1", ["true"], tmp_path / "x")  # arms.json does not exist.
     assert not queue.run([broken, stage(tmp_path, "later", f"touch {tmp_path}/later.out")])
     log = (tmp_path / "queue.log").read_text()
-    assert log.count("FAILED train-raw-1 before starting") == 3 and "done later" in log
+    assert log.count("FAILED train-raw-1 before starting") == 2 and "done later" in log
 
 
 def test_remaining_harness_errors_are_reported(queue, tmp_path):
@@ -143,3 +144,41 @@ def test_remaining_harness_errors_are_reported(queue, tmp_path):
                  tmp_path / "e.jsonl")
     assert queue.run([item])
     assert "WARNING eval-base: 1 attempts" in (tmp_path / "queue.log").read_text()
+
+
+@pytest.mark.parametrize("stall, limit, reason", [
+    (0.005, [], "no progress for 0.005 minutes"),
+    (10, ["eval=0.005"], "still running after 0.005 minutes"),
+])
+def test_a_stuck_stage_is_stopped_retried_once_and_does_not_block_others(
+    queue, tmp_path, stall, limit, reason
+):
+    queue.args.stall_minutes, queue.args.time_limit = stall, limit
+    stages = [
+        stage(tmp_path, "eval-stuck", f"echo x >> {tmp_path}/starts; exec sleep 60"),
+        stage(tmp_path, "eval-needs", f"touch {tmp_path}/eval-needs.out", ["eval-stuck"]),
+        stage(tmp_path, "eval-free", f"touch {tmp_path}/eval-free.out"),
+    ]
+    assert not queue.run(stages)
+    log = (tmp_path / "queue.log").read_text()
+    assert log.count(f"ALARM eval-stuck: {reason}; stopped") == 2
+    assert (tmp_path / "starts").read_text() == "x\nx\n"
+    assert "SKIPPED eval-needs" in log and "done eval-free" in log
+
+
+def test_a_stage_that_keeps_writing_is_not_stuck(queue, tmp_path):
+    queue.args.stall_minutes = 0.01
+    script = f"for i in 1 2 3 4 5 6; do echo $i; sleep 0.3; done; touch {tmp_path}/eval-a.out"
+    assert queue.run([stage(tmp_path, "eval-a", script)])
+    assert "ALARM" not in (tmp_path / "queue.log").read_text()
+
+
+def test_the_long_curated_arm_takes_as_many_steps_as_passes(queue, tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/arms.json").write_text(json.dumps(
+        {"validation": {"val_sft": {"rows": 0, "rows_dropped_for_length": 0}}}))
+    (tmp_path / "passes/seed-1").mkdir(parents=True)
+    (tmp_path / "passes/seed-1/run_manifest.json").write_text(json.dumps({"steps": 48}))
+    for arm, extra in (("curated_long", ["--max-steps", "48"]), ("curated", [])):
+        output = tmp_path / arm / "seed-1" / "adapter_model.safetensors"
+        assert queue.adjust(Stage(f"train-{arm}-1", ["train"], output)) == ["train", *extra]

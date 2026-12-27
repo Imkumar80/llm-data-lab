@@ -3,7 +3,8 @@
     tmux new -d -s night 'python examples/tool_sim/run_experiment.py --root /data/run1 ...'
 
 Run the same command again to continue. A stage starts only when the stages it needs have
-finished; if one fails three times, work that does not depend on it still runs. Finished
+finished. A stage that runs too long or shows no progress is stopped. A failed stage is tried once
+more, from its last checkpoint; after that, work that does not depend on it still runs. Finished
 stages are kept in ``ROOT/stages/*.json`` and every event in ``ROOT/queue.log``.
 """
 
@@ -22,9 +23,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TRL = HERE.parent / "trl_integrations"
-SFT_ARMS = ("raw", "raw_part", "passes", "curated")
+SFT_ARMS = ("raw", "raw_part", "passes", "passes_part", "curated", "curated_long")
 ARMS = ("base", *SFT_ARMS, "curated_dpo")
-TRIES = 3
+TRIES = 2
+# Minutes, by the first word of the stage name. --time-limit changes them.
+TIME_LIMITS = {"generate": 150, "arms": 30, "train": 240, "eval": 30, "compare": 15}
 
 
 @dataclass
@@ -57,8 +60,8 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
                        "--max-length", str(args.max_length), "--output", str(data)],
               data / "arms.json", ["generate"], gpu=False),
     ]
-    files = {name: data / f"{name}.jsonl" for name in SFT_ARMS[:3]}
-    files["curated"] = data / "curated" / "sft_trl.parquet"
+    files = {name: data / f"{name}.jsonl" for name in SFT_ARMS[:4]}
+    files["curated"] = files["curated_long"] = data / "curated" / "sft_trl.parquet"
 
     def evaluate(name: str, where: str, adapter: Path | None, needs: list[str], tasks: int,
                  *extra: str) -> Stage:
@@ -69,9 +72,9 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
             command += ["--adapter", str(adapter)]
         return Stage(f"{where.replace('/', '-')}-{name}", command, output, needs)
 
-    def compare(where: str, suffix: str = "") -> Stage:
-        return Stage(f"compare-{where}{suffix}", ["compare", where], root / f"results-{where}",
-                     gpu=False)
+    def compare(where: str, suffix: str = "", reference: str = "curated") -> Stage:
+        return Stage(f"compare-{where}{suffix}", ["compare", where, reference],
+                     root / f"results-{where}{suffix if reference != 'curated' else ''}", gpu=False)
 
     faults = ["--fault-every", "1"]
     curves: list[Stage] = []
@@ -90,8 +93,10 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
             ]
             if arm.startswith("raw"):
                 command.append("--train-on-tool-outputs")
+            # curated_long takes as many steps as passes; adjust() reads the number.
+            needs = ["arms", *([f"train-passes-{seed}"] if arm == "curated_long" else [])]
             stages.append(Stage(f"train-{arm}-{seed}", command,
-                                adapters[arm] / "adapter_model.safetensors", ["arms"]))
+                                adapters[arm] / "adapter_model.safetensors", needs))
         command = [
             python, str(TRL / "dpo.py"), "--prepared", str(data / "curated" / "dpo_pairs.parquet"),
             "--adapter", str(adapters["curated"]), "--output-dir", str(adapters["curated_dpo"]),
@@ -117,6 +122,7 @@ def build_stages(args: argparse.Namespace) -> list[Stage]:
                 curves.append(stage)
         # After every seed, so that a later stop still leaves a table.
         stages.append(compare("eval", f"-{seed}" if seed != args.seeds[-1] else ""))
+    stages.append(compare("eval", "-long", "curated_long"))
     if args.extras:
         stages += [*with_faults, compare("eval-faults"), *curves]
     return stages
@@ -167,7 +173,9 @@ class Queue:
                 waiting = True
             time.sleep(60)
 
-    def compare_command(self, where: str, output: Path) -> list[str] | None:
+    def compare_command(
+        self, where: str, output: Path, reference: str = "curated"
+    ) -> list[str] | None:
         """Compare whatever finished, so one failed arm does not cost the whole table."""
         folder = self.root / where
         done = {
@@ -183,9 +191,9 @@ class Queue:
         for arm in ARMS[1:]:
             if files := [str(done[f"{arm}-{s}"]) for s in seeds if f"{arm}-{s}" in done]:
                 groups[arm] = files
-        if len(groups) < 2 or "curated" not in groups:
+        if len(groups) < 2 or reference not in groups:
             return None
-        command = [sys.executable, str(HERE / "compare.py"), "--reference", "curated",
+        command = [sys.executable, str(HERE / "compare.py"), "--reference", reference,
                    "--output", str(output)]
         for arm in ARMS:
             if arm in groups:
@@ -196,7 +204,7 @@ class Queue:
         """Fill in what is only known once earlier stages have finished."""
         command = list(stage.command)
         if command[0] == "compare":
-            return self.compare_command(command[1], stage.output)
+            return self.compare_command(command[1], stage.output, command[2])
         if "eval-curve" in stage.name:
             place = command.index("--adapter") + 1
             share, folder = int(stage.name.rpartition("-")[2]), Path(command[place])
@@ -213,20 +221,58 @@ class Queue:
             ]:
                 val = self.root / "data" / "curated_val" / f"{file}.parquet"
                 command += ["--val-prepared", str(val)]
+        if stage.name.startswith("train-curated_long-"):
+            passes = stage.output.parents[2] / "passes" / stage.output.parent.name
+            steps = json.loads((passes / "run_manifest.json").read_text())["steps"]
+            command += ["--max-steps", str(steps)]
         return command
 
+    def alarm(self, stage: Stage, log: Path, started: float) -> str | None:
+        """Say why a running stage must be stopped: it takes too long or writes nothing new."""
+        limits = TIME_LIMITS | {
+            name: float(minutes) for name, _, minutes in
+            (item.partition("=") for item in self.args.time_limit)
+        }
+        limit = limits.get(stage.name.partition("-")[0])
+        now = time.time()
+        if limit is not None and now - started > limit * 60:
+            return f"still running after {limit:g} minutes"
+        last = max([started, *(path.stat().st_mtime for path in (log, stage.output)
+                               if path.is_file())])
+        if now - last > self.args.stall_minutes * 60:
+            return f"no progress for {self.args.stall_minutes:g} minutes"
+        return None
+
+    def stop(self, process: subprocess.Popen) -> bool:
+        """Stop our own job. A job stuck in the GPU driver may not end at all."""
+        for end, patience in ((process.terminate, 30), (process.kill, 60)):
+            end()
+            try:
+                process.wait(patience)
+                return True
+            except subprocess.TimeoutExpired:
+                continue
+        return False
+
     def run_once(self, stage: Stage, command: list[str], log: Path) -> int | str:
+        """Return the exit status, or the reason why the whole queue has to stop."""
+        started = time.time()
         with log.open("a", encoding="utf-8") as stream:
             stream.write(f"$ {' '.join(command)}\n")
             stream.flush()
             process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
             while process.poll() is None:
                 time.sleep(2)
-                problem = self.low_disk()
-                if problem and process.poll() is None:  # Stop only our own job; it can resume.
-                    process.terminate()
-                    process.wait()
+                if process.poll() is not None:
+                    break
+                problem, reason = self.low_disk(), self.alarm(stage, log, started)
+                if (problem or reason) and not self.stop(process):
+                    return f"{problem or reason}, and process {process.pid} does not end"
+                if problem:
                     return problem
+                if reason:
+                    self.say(f"ALARM {stage.name}: {reason}; stopped")
+                    break
         return process.returncode
 
     def warn_about_infra(self, stage: Stage) -> None:
@@ -322,6 +368,10 @@ def main() -> None:
                         help="stop when a disk has less space than this")
     parser.add_argument("--gpu-free-below", type=int, default=2000, metavar="MIB",
                         help="wait while other programs use more GPU memory than this")
+    parser.add_argument("--stall-minutes", type=float, default=10,
+                        help="stop a stage that writes nothing to its log or output for this long")
+    parser.add_argument("--time-limit", nargs="*", default=[], metavar="KIND=MINUTES",
+                        help=f"longest time for one stage; default: {TIME_LIMITS}")
     parser.add_argument("--log", type=Path, help="also append events to this file")
     args = parser.parse_args()
     os.environ["PYTHONUNBUFFERED"] = "1"

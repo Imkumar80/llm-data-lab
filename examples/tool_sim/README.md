@@ -38,7 +38,7 @@ Running the same `run_sim.py` command again continues where it stopped. It refus
 
 ## Experiment
 
-`run_experiment.py` generates attempts, builds the training sets with `make_arms.py`, trains and evaluates every arm, and compares them with `compare.py`. It can be stopped and started again. Dev is the default; the test split needs `--eval-split test` and is for one final run.
+`run_experiment.py` generates attempts, builds the training sets with `make_arms.py`, trains and evaluates every arm, and compares them with `compare.py`. It can be stopped and started again. A stage that writes nothing for 10 minutes or passes its time limit is stopped and tried once more. Dev is the default; the test split needs `--eval-split test` and is for one final run.
 
 | Arm | Training data |
 |---|---|
@@ -46,7 +46,9 @@ Running the same `run_sim.py` command again continues where it stopped. It refus
 | `raw` | all attempts, loss also on tool outputs |
 | `raw_part` | a random part of `raw` with about as many trained-on tokens as `curated` |
 | `passes` | passing attempts, tool outputs masked |
+| `passes_part` | a random part of `passes`, cut to the same number of tokens as `curated` |
 | `curated` | full `ingest` and `curate` |
+| `curated_long` | the `curated` rows, trained for as many steps as `passes` |
 | `curated_dpo` | `curated`, then DPO on curated pairs |
 
 ## Pilot

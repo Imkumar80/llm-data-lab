@@ -163,6 +163,8 @@ def train_and_record(trainer: Any, args: Any, record: dict[str, Any], counts: di
         print(f"Resuming from {checkpoint}")
         trainer.args.eval_on_start = False  # Already measured at this checkpoint.
     if torch.cuda.is_available():
+        # Under WSL a full GPU spills into system memory; free unused blocks before that.
+        torch.cuda.set_per_process_memory_fraction(0.9)
         torch.cuda.reset_peak_memory_stats()
     started = time.perf_counter()
     trainer.train(resume_from_checkpoint=str(checkpoint) if checkpoint else None)
