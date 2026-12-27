@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="504" viewBox="0 0 860 504" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Training on passing attempts raised the pass rate; raw attempts did not</title>
+<rect width="100%" height="100%" rx="8" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="19" font-weight="600" fill="#191919" text-anchor="start">Training on passing attempts raised the pass rate; raw attempts did not</text>
+<text x="24.0" y="59.0" font-size="13" font-weight="400" fill="#666666" text-anchor="start">Strict pass rate on 200 simulated shop tasks, Qwen3-4B with LoRA</text>
+<circle cx="30.0" cy="85.5" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="42.0" y="90.0" font-size="13" font-weight="400" fill="#191919" text-anchor="start">Passing attempts only</text>
+<circle cx="233.4" cy="85.5" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<text x="245.4" y="90.0" font-size="13" font-weight="400" fill="#191919" text-anchor="start">Failed attempts kept, or no training</text>
+<line x1="262.0" y1="112.0" x2="262.0" y2="432.0" stroke="#e4e4e4" stroke-width="1.0" stroke-linecap="round"/>
+<text x="262.0" y="451.0" font-size="12" font-weight="400" fill="#666666" text-anchor="middle">0%</text>
+<line x1="402.0" y1="112.0" x2="402.0" y2="432.0" stroke="#e4e4e4" stroke-width="1.0" stroke-linecap="round"/>
+<text x="402.0" y="451.0" font-size="12" font-weight="400" fill="#666666" text-anchor="middle">25%</text>
+<line x1="542.0" y1="112.0" x2="542.0" y2="432.0" stroke="#e4e4e4" stroke-width="1.0" stroke-linecap="round"/>
+<text x="542.0" y="451.0" font-size="12" font-weight="400" fill="#666666" text-anchor="middle">50%</text>
+<line x1="682.0" y1="112.0" x2="682.0" y2="432.0" stroke="#e4e4e4" stroke-width="1.0" stroke-linecap="round"/>
+<text x="682.0" y="451.0" font-size="12" font-weight="400" fill="#666666" text-anchor="middle">75%</text>
+<line x1="822.0" y1="112.0" x2="822.0" y2="432.0" stroke="#e4e4e4" stroke-width="1.0" stroke-linecap="round"/>
+<text x="822.0" y="451.0" font-size="12" font-weight="400" fill="#666666" text-anchor="middle">100%</text>
+<text x="248.0" y="131.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Base model</text>
+<text x="248.0" y="146.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">no training</text>
+<path d="M262.0,122.0H532.4Q536.4,122.0 536.4,126.0V138.0Q536.4,142.0 532.4,142.0H262.0Z" fill="#a3a3a3"/>
+<line x1="497.2" y1="132.0" x2="575.6" y2="132.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="585.6" y="137.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">49.0%</text>
+<text x="248.0" y="171.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Raw</text>
+<text x="248.0" y="186.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">all attempts</text>
+<path d="M262.0,162.0H538.0Q542.0,162.0 542.0,166.0V178.0Q542.0,182.0 538.0,182.0H262.0Z" fill="#a3a3a3"/>
+<line x1="502.8" y1="172.0" x2="581.2" y2="172.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="591.2" y="177.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">50.0%</text>
+<text x="248.0" y="211.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Raw, random part</text>
+<text x="248.0" y="226.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">same tokens as curated</text>
+<path d="M262.0,202.0H546.4Q550.4,202.0 550.4,206.0V218.0Q550.4,222.0 546.4,222.0H262.0Z" fill="#a3a3a3"/>
+<line x1="511.2" y1="212.0" x2="589.6" y2="212.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="599.6" y="217.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">51.5%</text>
+<text x="248.0" y="251.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Passes only</text>
+<text x="248.0" y="266.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">no other cleaning</text>
+<path d="M262.0,242.0H627.6Q631.6,242.0 631.6,246.0V258.0Q631.6,262.0 627.6,262.0H262.0Z" fill="#257de0"/>
+<line x1="595.2" y1="252.0" x2="668.0" y2="252.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="678.0" y="257.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">66.0%</text>
+<text x="248.0" y="291.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Passes, random part</text>
+<text x="248.0" y="306.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">same tokens as curated</text>
+<path d="M262.0,282.0H619.2Q623.2,282.0 623.2,286.0V298.0Q623.2,302.0 619.2,302.0H262.0Z" fill="#257de0"/>
+<line x1="586.8" y1="292.0" x2="659.6" y2="292.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="669.6" y="297.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">64.5%</text>
+<text x="248.0" y="331.0" font-size="14" font-weight="600" fill="#191919" text-anchor="end">Curated</text>
+<text x="248.0" y="346.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">llm-data-lab</text>
+<path d="M262.0,322.0H624.8Q628.8,322.0 628.8,326.0V338.0Q628.8,342.0 624.8,342.0H262.0Z" fill="#257de0"/>
+<line x1="592.4" y1="332.0" x2="665.2" y2="332.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="675.2" y="337.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">65.5%</text>
+<text x="248.0" y="371.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Curated, longer</text>
+<text x="248.0" y="386.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">same steps as passes only</text>
+<path d="M262.0,362.0H624.8Q628.8,362.0 628.8,366.0V378.0Q628.8,382.0 624.8,382.0H262.0Z" fill="#257de0"/>
+<line x1="592.4" y1="372.0" x2="665.2" y2="372.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="675.2" y="377.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">65.5%</text>
+<text x="248.0" y="411.0" font-size="14" font-weight="400" fill="#191919" text-anchor="end">Curated, then DPO</text>
+<text x="248.0" y="426.0" font-size="11.5" font-weight="400" fill="#666666" text-anchor="end">76 pairs</text>
+<path d="M262.0,402.0H633.2Q637.2,402.0 637.2,406.0V418.0Q637.2,422.0 633.2,422.0H262.0Z" fill="#257de0"/>
+<line x1="600.8" y1="412.0" x2="673.6" y2="412.0" stroke="#191919" stroke-width="1.5" stroke-linecap="round"/>
+<text x="683.6" y="417.0" font-size="14" font-weight="600" fill="#191919" text-anchor="start">67.0%</text>
+<text x="24.0" y="477.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">Lines: 95% intervals over tasks, from one training seed. They do not cover variation between seeds.</text>
+<text x="24.0" y="494.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">The two raw arms also train on tool outputs, so they differ in more than the failed attempts.</text>
+</svg>

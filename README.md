@@ -40,6 +40,7 @@ Each step reads and writes JSONL so intermediate data stays inspectable. Reports
 | Filter agent traces and export SFT or DPO data | [Curate agent traces](#curate-agent-traces) |
 | Understand input/output fields and report contracts | [Data schemas](docs/data_schemas.md) |
 | Understand package boundaries | [Architecture](docs/architecture.md) |
+| See how curated agent traces affect training | [Benchmark](#benchmark-does-curated-data-train-a-better-agent) |
 | Reproduce the public data-quality experiment | [AG News ablation](docs/ag_news_ablation_report.md) |
 
 ## Capabilities at a glance
@@ -48,6 +49,36 @@ Each step reads and writes JSONL so intermediate data stays inspectable. Reports
 - **Auditable by design:** SHA-256 checksums, row counts, operation settings, and versioned reports; rejected document contents are not copied into reports.
 - **Optional tokenizer support:** token counts and task-specific export validation without making Transformers a core dependency.
 - **Bring your own trainer:** preparation adapters and handoff examples work with existing Transformers/TRL workflows; no custom training loop is included.
+
+## Benchmark: does curated data train a better agent?
+
+We trained Qwen3-4B on tool-calling traces from a [simulated shop](examples/tool_sim/README.md), prepared in different ways, and tested every model on the same 200 development tasks.
+
+**Curated data beat raw data, 65.5% to 50.0%. It did not beat simply keeping the passing attempts.** This is an early result from one training seed on simulated data.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/scores-dark.svg">
+  <img alt="Bar chart of strict pass rate. Base 49.0%, raw 50.0%, random part of raw 51.5%, passes only 66.0%, random part of passes 64.5%, curated 65.5%, curated trained longer 65.5%, curated then DPO 67.0%." src="docs/assets/tool_sim_dev/scores-light.svg" width="860">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/differences-dark.svg">
+  <img alt="Differences in strict pass rate on all 200 tasks, with 95% intervals. Curated minus raw +15.5 (10.5 to 21.0). Curated minus random part of raw +14.0 (9.0 to 19.0). Curated minus random part of passes +1.0 (-1.5 to 4.0). Curated trained longer minus passes only -0.5 (-3.0 to 2.0)." src="docs/assets/tool_sim_dev/differences-light.svg" width="860">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/task_types-dark.svg">
+  <img alt="Strict pass rate by task type for raw and curated. The largest gains are refusing to cancel shipped orders, 0% to 100%, and replacing an order, 56% to 89%. Refusing refunds and requests about another customer's order stay at 0% for both." src="docs/assets/tool_sim_dev/task_types-light.svg" width="860">
+</picture>
+
+**What it does not show**
+
+- **Safer refusals.** Every model, including the untrained one, made an unwanted or wrong change in 32 to 36 of the 54 tasks it should have refused. The gain on shipped orders is a better explanation and reason code; no model changed those orders.
+- **That the other cleaning steps help.** This simulated data has little mess, and two of the three quarantine rules never fired.
+- **Why raw data did worse.** The raw arms keep failed attempts and also train on tool outputs. This run does not separate the two.
+- **That it holds for another seed or another dataset.** The intervals cover the choice of tasks only. An earlier run with 70 training tasks was inconclusive on curated against raw, +5.5 points (0.0 to 11.0), and had curated 5.0 points below passes only (1.5 to 8.5). The held-out test split has not been used.
+
+[Setup, training sizes, and all scores](examples/tool_sim/README.md#dev-results) · [Chart data](docs/assets/tool_sim_dev)
 
 ## Get started
 

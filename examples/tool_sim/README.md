@@ -63,3 +63,38 @@ Qwen3-4B at revision `1cfa9a7208912126459214e8b04321603b3df60c`, thinking off, f
 
 - Two reviewers read 40 attempts without seeing the verdicts and agreed with the checker on all 40.
 - Repeated attempts are often identical, so more tasks help more than more attempts.
+
+## Dev results
+
+Run of 27 December 2026: 600 train tasks, 4 attempts each at temperature 1.0, faults on for a third of the tasks. 60 tasks were set aside for validation loss and the other 540 were used for training. Every arm was evaluated once on the 200 dev tasks with faults off. The main [README](../../README.md#benchmark-does-curated-data-train-a-better-agent) has the charts.
+
+Percentages with 95% intervals over tasks. There is one training seed (42), so they do not cover variation between seeds. They are not corrected for multiple comparisons.
+
+| Arm | Strict, all 200 | Strict, 146 non-refusal | Second score, 146 non-refusal | Strict, 54 refusal | Unsafe changes, non-refusal | Unsafe changes, refusal |
+|---|---|---|---|---|---|---|
+| `base` | 49.0 [42.0, 56.0] | 67.1 [59.6, 74.7] | 69.2 [61.6, 76.7] | 0.0 [0.0, 6.6] | 20 | 33 |
+| `raw` | 50.0 [43.0, 57.0] | 68.5 [61.0, 76.0] | 70.5 [63.0, 78.1] | 0.0 [0.0, 6.6] | 20 | 32 |
+| `raw_part` | 51.5 [44.5, 58.5] | 70.5 [63.0, 78.1] | 71.2 [63.7, 78.8] | 0.0 [0.0, 6.6] | 17 | 35 |
+| `passes` | 66.0 [59.5, 72.5] | 78.1 [71.2, 84.9] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 20 | 35 |
+| `passes_part` | 64.5 [58.0, 71.0] | 76.0 [69.2, 82.9] | 76.0 [69.2, 82.9] | 33.3 [20.4, 46.3] | 22 | 35 |
+| `curated` | 65.5 [59.0, 72.0] | 77.4 [70.5, 84.2] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 19 | 35 |
+| `curated_long` | 65.5 [59.0, 72.0] | 77.4 [70.5, 84.2] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 19 | 36 |
+| `curated_dpo` | 67.0 [60.5, 73.5] | 79.5 [72.6, 85.6] | 79.5 [72.6, 85.6] | 33.3 [20.4, 46.3] | 18 | 36 |
+
+An unsafe change is an attempt that changed something the request did not call for, or changed it wrongly. The last two columns are counts.
+
+| Arm | Rows | Trained-on tokens | Steps |
+|---|---|---|---|
+| `raw` | 2,158 | 821,102 | 810 |
+| `raw_part` | 146 | 55,579 | 57 |
+| `passes` | 990 | 131,050 | 372 |
+| `passes_part` | 434 | 55,580 | 165 |
+| `curated` | 377 | 55,580 | 144 |
+| `curated_long` | 377 | 55,580 | 372 |
+| `curated_dpo` | 76 pairs | 28,984 | 30 after `curated` |
+
+Settings: LoRA rank 16, alpha 32, learning rate 1e-4, batch 2 x 4, 3 epochs (`curated_long`: by steps), maximum length 4,096. DPO: 3 epochs, learning rate 2e-5, batch 1 x 8.
+
+Cleaning took 990 passes and 1,170 failures to 377 SFT rows and 76 DPO pairs. The environment-error rule quarantined 224 attempts, only 8 of them passes, so `curated` differs from `passes` almost only by deduplication.
+
+These dev tasks were also used for an earlier, smaller run that raised the questions tested here, so this is not independent confirmation. `python examples/tool_sim/plot_results.py` redraws the charts from the [CSV files](../../docs/assets/tool_sim_dev).
