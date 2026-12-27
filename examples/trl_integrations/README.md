@@ -28,11 +28,19 @@ Before loading a model, both scripts print the Hugging Face cache path and its f
 - `DPOTrainer` counts the whole completion, including tool outputs. Its loss does respect a `completion_mask`, so `dpo.py` supplies the right one through a small collator and skips TRL's tokenization. The loss itself is unchanged. Skipping tokenization overrides the private method `_prepare_dataset`, so check it when upgrading TRL.
 - TRL removes null values from nested columns, which would change arguments such as `{"section": null}`.
 
-Masking needs a chat template with `{% generation %}` markers. `qwen3_generation.jinja` adds them to the Qwen3 template. For other models, pass a marked template with `--chat-template`. Every row is checked to render the same tokens as the tokenizer's own template.
+Masking needs a chat template with `{% generation %}` markers. The default, `qwen3_no_think.jinja`, is for Qwen3 with thinking off: every assistant step starts with an empty think block, as in the generation prompt, and the block is not trained on. For rows with reasoning, pass `--chat-template examples/trl_integrations/qwen3_generation.jinja`; for other models, pass a marked version of their template. Apart from empty think blocks, every row must render the same text as the tokenizer's own template. The template is saved with the adapter; use it when serving.
 
 Qwen3's template leaves out reasoning from assistant turns before the last user message, so that reasoning is not trained on.
 
 Plain-text pairs from `dpo-prepare` have no messages to mask and go through TRL unchanged.
+
+## Checkpoints and validation
+
+- `--checkpoints N` (default 10) saves N evenly spaced checkpoints. Only the newest keeps the optimizer state.
+- `--resume` continues an unfinished run from its newest complete checkpoint. A finished run is never overwritten.
+- `--val-prepared FILE` reports a validation loss at the start and at every checkpoint, on assistant tokens only.
+- Each output folder gets `run_manifest.json` (settings, data checksums, git commit, package versions, time, GPU memory) and `metrics.jsonl`.
+- `--train-on-tool-outputs` (SFT only) accepts loss masks on tool messages, for use as a control. Without it, such rows are refused.
 
 ## Smoke run
 
@@ -43,4 +51,4 @@ llm-data-lab ingest tests/fixtures/synthetic_tool_traces.jsonl --adapter openai_
 llm-data-lab curate data/smoke/catalog.parquet -c tests/fixtures/curate.example.yaml -o data/smoke/curated
 ```
 
-Then run the two commands above on `data/smoke/curated` with `--max-steps 6 --gradient-accumulation-steps 1`. This was run with Qwen3-0.6B at revision `c1899de289a04d12100db370d81485cdf75e47ca` on an RTX 6000 Ada, using learning rates of 2e-4 (SFT) and 5e-5 (DPO).
+Some of these traces contain reasoning, so add `--chat-template examples/trl_integrations/qwen3_generation.jinja`. Then run the two commands above on `data/smoke/curated` with `--max-steps 6 --gradient-accumulation-steps 1`. This was run with Qwen3-0.6B at revision `c1899de289a04d12100db370d81485cdf75e47ca` on an RTX 6000 Ada, using learning rates of 2e-4 (SFT) and 5e-5 (DPO).

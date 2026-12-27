@@ -127,6 +127,31 @@ def test_recovery_needs_a_success_after_a_failure():
     assert not make(success).signals.has_recovery
 
 
+def test_an_env_error_is_recovered_only_by_the_same_call():
+    def answered(call_id, content, name="search", **arguments):
+        steps = tool_round(call_id, content)
+        steps[0]["tool_calls"] = [{"id": call_id, "name": name, "arguments": arguments}]
+        return steps
+
+    down = answered("a", "HTTP 503 Service Unavailable", q="x")
+
+    def recovered(*rounds):
+        signals = make([step for steps in rounds for step in steps]).signals
+        assert signals.has_env_error
+        return signals.has_recovery
+
+    assert recovered(down, answered("b", "done", q="x"))
+    assert not recovered(down)
+    assert not recovered(down, answered("b", "done", q="y"))
+    assert not recovered(down, answered("b", "done", name="other", q="x"))
+    assert not recovered(answered("b", "done", q="x"), down)
+    assert not recovered(down, answered("b", "Error: not found", q="x"))
+    # Every environment error needs its own retry.
+    second = answered("c", "Request timed out", q="y")
+    assert not recovered(down, second, answered("d", "done", q="x"))
+    assert recovered(down, second, answered("d", "done", q="x"), answered("e", "done", q="y"))
+
+
 def test_tool_compliance():
     steps = tool_round("c1", "ok")
     assert make(steps, declared_tools=["search"]).signals.tool_compliant
