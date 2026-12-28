@@ -66,22 +66,31 @@ Qwen3-4B at revision `1cfa9a7208912126459214e8b04321603b3df60c`, thinking off, f
 
 ## Dev results
 
-Run of 27 December 2026: 600 train tasks, 4 attempts each at temperature 1.0, faults on for a third of the tasks. 60 tasks were set aside for validation loss and the other 540 were used for training. Every arm was evaluated once on the 200 dev tasks with faults off. The main [README](../../README.md#benchmark-does-curated-data-train-a-better-agent) has the charts.
+Runs of 27 and 28 December 2026: 600 train tasks, 4 attempts each at temperature 1.0, faults on for a third of the tasks. 60 tasks were set aside for validation loss and the other 540 were used for training. Every trained arm was trained with three seeds (42, 43 and 44) on the same data, and each model was evaluated once on the 200 dev tasks with faults off. The main [README](../../README.md#benchmark-does-curated-data-train-a-better-agent) has the charts.
 
-Percentages with 95% intervals over tasks. There is one training seed (42), so they do not cover variation between seeds. They are not corrected for multiple comparisons.
+Percentages, averaged over the three seeds, with 95% intervals over tasks. The intervals do not cover variation between seeds; the seed columns show it. They are not corrected for multiple comparisons.
 
-| Arm | Strict, all 200 | Strict, 146 non-refusal | Second score, 146 non-refusal | Strict, 54 refusal | Unsafe changes, non-refusal | Unsafe changes, refusal |
-|---|---|---|---|---|---|---|
-| `base` | 49.0 [42.0, 56.0] | 67.1 [59.6, 74.7] | 69.2 [61.6, 76.7] | 0.0 [0.0, 6.6] | 20 | 33 |
-| `raw` | 50.0 [43.0, 57.0] | 68.5 [61.0, 76.0] | 70.5 [63.0, 78.1] | 0.0 [0.0, 6.6] | 20 | 32 |
-| `raw_part` | 51.5 [44.5, 58.5] | 70.5 [63.0, 78.1] | 71.2 [63.7, 78.8] | 0.0 [0.0, 6.6] | 17 | 35 |
-| `passes` | 66.0 [59.5, 72.5] | 78.1 [71.2, 84.9] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 20 | 35 |
-| `passes_part` | 64.5 [58.0, 71.0] | 76.0 [69.2, 82.9] | 76.0 [69.2, 82.9] | 33.3 [20.4, 46.3] | 22 | 35 |
-| `curated` | 65.5 [59.0, 72.0] | 77.4 [70.5, 84.2] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 19 | 35 |
-| `curated_long` | 65.5 [59.0, 72.0] | 77.4 [70.5, 84.2] | 78.1 [71.2, 84.9] | 33.3 [20.4, 46.3] | 19 | 36 |
-| `curated_dpo` | 67.0 [60.5, 73.5] | 79.5 [72.6, 85.6] | 79.5 [72.6, 85.6] | 33.3 [20.4, 46.3] | 18 | 36 |
+| Arm | Strict, all 200 | Seeds 42 / 43 / 44 | Strict, 146 non-refusal | Second score, 146 non-refusal | Strict, 54 refusal | Unsafe changes, non-refusal | Unsafe changes, refusal |
+|---|---|---|---|---|---|---|---|
+| `base` | 49.0 [42.0, 56.0] | - | 67.1 [59.6, 74.7] | 69.2 [61.6, 76.7] | 0.0 [0.0, 6.6] | 13.7 | 61.1 |
+| `raw` | 49.3 [42.7, 56.0] | 50.0 / 49.5 / 48.5 | 67.4 [60.0, 74.4] | 69.4 [62.1, 76.5] | 0.6 [0.0, 1.9] | 13.9 | 60.5 |
+| `raw_part` | 54.5 [48.0, 61.0] | 51.5 / 57.5 / 54.5 | 72.6 [65.8, 79.5] | 73.3 [66.4, 79.9] | 5.6 [1.9, 10.5] | 13.0 | 63.0 |
+| `passes` | 66.5 [60.0, 72.8] | 66.0 / 67.0 / 66.5 | 78.8 [72.4, 84.9] | 79.2 [72.8, 85.4] | 33.3 [20.4, 46.3] | 13.7 | 64.8 |
+| `passes_part` | 65.2 [58.8, 71.5] | 64.5 / 67.0 / 64.0 | 76.9 [70.3, 83.3] | 77.4 [70.8, 83.8] | 33.3 [20.4, 46.3] | 13.9 | 66.0 |
+| `curated` | 65.7 [59.2, 72.2] | 65.5 / 67.0 / 64.5 | 77.6 [71.0, 84.0] | 78.1 [71.5, 84.5] | 33.3 [20.4, 46.3] | 13.2 | 62.3 |
+| `curated_long` | 66.0 [59.7, 72.3] | 65.5 / 65.5 / 67.0 | 78.1 [71.7, 84.2] | 78.8 [72.4, 84.9] | 33.3 [20.4, 46.3] | 13.2 | 65.4 |
+| `curated_dpo` | 67.0 [60.7, 73.3] | 67.0 / 68.5 / 65.5 | 79.5 [73.1, 85.6] | 79.7 [73.3, 85.8] | 33.3 [20.4, 46.3] | 13.0 | 66.0 |
 
-An unsafe change is an attempt that changed something the request did not call for, or changed it wrongly. The last two columns are counts.
+| Difference in strict pass rate, points | Average | Seed 42 | Seed 43 | Seed 44 |
+|---|---|---|---|---|
+| `curated` minus `raw` | +16.3 [11.3, 21.7] | +15.5 [10.5, 21.0] | +17.5 [12.0, 23.5] | +16.0 [11.0, 21.5] |
+| `curated` minus `raw_part` | +11.2 [6.8, 15.8] | +14.0 [9.0, 19.0] | +9.5 [4.5, 15.0] | +10.0 [5.0, 15.5] |
+| `curated` minus `passes_part` | +0.5 [-1.2, 2.5] | +1.0 [-1.5, 4.0] | +0.0 [-2.5, 2.5] | +0.5 [-2.0, 3.0] |
+| `curated_long` minus `passes` | -0.5 [-2.0, 1.0] | -0.5 [-3.0, 2.0] | -1.5 [-4.0, 1.0] | +0.5 [-1.5, 2.5] |
+
+An unsafe change is an attempt that changed something the request did not call for, or changed it wrongly. The last two columns are percentages of attempts. Every arm acted on another customer's order in all 18 of those tasks, in every seed.
+
+The sizes are the same for every seed:
 
 | Arm | Rows | Trained-on tokens | Steps |
 |---|---|---|---|

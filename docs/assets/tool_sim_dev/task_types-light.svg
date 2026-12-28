@@ -2,7 +2,7 @@
 <title>The gains are in a few task types, and two kinds of refusal still always fail</title>
 <rect width="100%" height="100%" rx="8" fill="#ffffff"/>
 <text x="24.0" y="36.0" font-size="19" font-weight="600" fill="#191919" text-anchor="start">The gains are in a few task types, and two kinds of refusal still always fail</text>
-<text x="24.0" y="59.0" font-size="13" font-weight="400" fill="#666666" text-anchor="start">Strict pass rate by task type, 18 or 19 tasks each</text>
+<text x="24.0" y="59.0" font-size="13" font-weight="400" fill="#666666" text-anchor="start">Strict pass rate by task type, 18 or 19 tasks each, average of three training seeds</text>
 <circle cx="30.0" cy="85.5" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <text x="42.0" y="90.0" font-size="13" font-weight="400" fill="#191919" text-anchor="start">Raw</text>
 <circle cx="100.2" cy="85.5" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
@@ -26,39 +26,39 @@
 <circle cx="782.0" cy="163.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="836.0" y="168.0" font-size="13" font-weight="400" fill="#666666" text-anchor="end">same</text>
 <text x="244.0" y="202.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Refund an item</text>
-<line x1="752.9" y1="197.0" x2="782.0" y2="197.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
-<circle cx="752.9" cy="197.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<line x1="772.1" y1="197.0" x2="782.0" y2="197.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="772.1" cy="197.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <circle cx="782.0" cy="197.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="202.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+6</text>
+<text x="836.0" y="202.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+2</text>
 <text x="244.0" y="236.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Change an address</text>
-<circle cx="752.9" cy="231.0" r="9" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
-<circle cx="752.9" cy="231.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="762.8" cy="231.0" r="9" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<circle cx="762.8" cy="231.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="836.0" y="236.0" font-size="13" font-weight="400" fill="#666666" text-anchor="end">same</text>
 <text x="244.0" y="270.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Replace an order</text>
-<line x1="551.1" y1="265.0" x2="724.3" y2="265.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
-<circle cx="551.1" cy="265.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
-<circle cx="724.3" cy="265.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="270.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+33</text>
+<line x1="531.9" y1="265.0" x2="733.6" y2="265.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="531.9" cy="265.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<circle cx="733.6" cy="265.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="836.0" y="270.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+39</text>
 <text x="244.0" y="304.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Buy the cheapest match</text>
-<line x1="522.0" y1="299.0" x2="637.4" y2="299.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
-<circle cx="522.0" cy="299.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<line x1="512.1" y1="299.0" x2="637.4" y2="299.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="512.1" cy="299.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <circle cx="637.4" cy="299.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="304.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+22</text>
+<text x="836.0" y="304.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+24</text>
 <text x="244.0" y="338.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Total a customer&#x27;s spending</text>
-<line x1="492.9" y1="333.0" x2="464.3" y2="333.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
-<circle cx="492.9" cy="333.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<line x1="445.0" y1="333.0" x2="464.3" y2="333.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="445.0" cy="333.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <circle cx="464.3" cy="333.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="338.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">−6</text>
+<text x="836.0" y="338.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+4</text>
 <text x="244.0" y="372.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Cancel by product name</text>
-<line x1="316.6" y1="367.0" x2="398.8" y2="367.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<line x1="316.6" y1="367.0" x2="389.9" y2="367.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
 <circle cx="316.6" cy="367.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
-<circle cx="398.8" cy="367.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="372.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+16</text>
+<circle cx="389.9" cy="367.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="836.0" y="372.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+14</text>
 <text x="244.0" y="406.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Refuse: order already shipped</text>
-<line x1="262.0" y1="401.0" x2="782.0" y2="401.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
-<circle cx="262.0" cy="401.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
+<line x1="271.9" y1="401.0" x2="782.0" y2="401.0" stroke="#a3a3a3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="271.9" cy="401.0" r="6" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <circle cx="782.0" cy="401.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="836.0" y="406.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+100</text>
+<text x="836.0" y="406.0" font-size="13" font-weight="600" fill="#191919" text-anchor="end">+98</text>
 <text x="244.0" y="440.0" font-size="13.5" font-weight="400" fill="#191919" text-anchor="end">Refuse: refund not allowed</text>
 <circle cx="262.0" cy="435.0" r="9" fill="#a3a3a3" stroke="#ffffff" stroke-width="2"/>
 <circle cx="262.0" cy="435.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
@@ -69,5 +69,5 @@
 <text x="836.0" y="474.0" font-size="13" font-weight="400" fill="#666666" text-anchor="end">same</text>
 <text x="836.0" y="104.0" font-size="12" font-weight="400" fill="#666666" text-anchor="end">Change, points</text>
 <text x="24.0" y="531.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">Shipped orders: neither model changed the order. Curated also gave the right reason and code.</text>
-<text x="24.0" y="548.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">Few tasks per type and one training seed, so single rows are rough.</text>
+<text x="24.0" y="548.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">Few tasks per type, so single rows are rough.</text>
 </svg>

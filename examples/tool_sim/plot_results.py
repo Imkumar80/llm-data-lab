@@ -23,7 +23,8 @@ THEMES = {
 FONT = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 WIDTH = 860
 STRICT = "strict_pass@1"
-SEED_NOTE = "Lines: 95% intervals over tasks, from one training seed."
+SEEDS = ("42", "43", "44")
+SEED_NOTE = "Lines: 95% intervals over tasks."
 
 ARMS = [
     ("base", "Base model", "no training"),
@@ -119,17 +120,22 @@ class Chart:
 
 
 def signed(value: float) -> str:
-    return f"{value:+.1f}".replace("-", "\u2212")
+    return f"{value:+.1f}".replace("-", "\u2212") if value else "0.0"
+
+
+def each_seed(values: dict, key: tuple[str, ...], show=str) -> str:
+    return " \u00b7 ".join(show(values[(seed, *key)][0]) for seed in SEEDS)
 
 
 def scores_chart(theme: str) -> str:
     scores = read("scores.csv", ("arm", "task_type", "metric"), "percent")
     chart = Chart(
-        theme, 504, "Training on passing attempts raised the pass rate; raw attempts did not",
-        "Strict pass rate on 200 simulated shop tasks, Qwen3-4B with LoRA",
+        theme, 504, "Models trained only on passing attempts had the highest pass rates",
+        "Strict pass rate on 200 simulated shop tasks, Qwen3-4B with LoRA, average of three training seeds",
     )  # fmt: skip
     chart.legend(90, [("blue", "Passing attempts only"), ("gray", "Failed attempts kept, or no training")])
-    left, scale, top, step = 262, 5.6, 112, 40
+    seeds = read("scores_by_seed.csv", ("seed", "arm", "task_type", "metric"), "percent")
+    left, scale, top, step = 262, 4.4, 112, 40
     bottom = top + step * len(ARMS)
     for tick in range(0, 101, 25):
         chart.line(left + tick * scale, top, left + tick * scale, bottom, "grid")
@@ -142,7 +148,10 @@ def scores_chart(theme: str) -> str:
         chart.bar(left, y - 10, value * scale, 20, "gray" if arm in FAILURES_KEPT else "blue")
         chart.line(left + low * scale, y, left + high * scale, y, "text", 1.5)
         chart.text(left + high * scale + 10, y + 5, f"{value:.1f}%", 14, weight=600)
-    chart.text(24, bottom + 45, SEED_NOTE + " They do not cover variation between seeds.", 12, "muted")
+        if arm != "base":
+            chart.text(WIDTH - 24, y + 5, each_seed(seeds, (arm, "all", STRICT)), 12.5, "muted", "end")
+    chart.text(WIDTH - 24, top - 8, "Each seed, %", 12, "muted", "end")
+    chart.text(24, bottom + 45, SEED_NOTE + " The right column shows how much training again changed the score.", 12, "muted")
     chart.text(24, bottom + 62, "The two raw arms also train on tool outputs, so they differ in more than the failed attempts.", 12, "muted")
     return chart.svg()
 
@@ -151,10 +160,11 @@ def differences_chart(theme: str) -> str:
     values = read("differences.csv", ("arm", "minus", "task_type", "metric"), "points")
     chart = Chart(
         theme, 420, "Curated data beat raw data, but not a same-size set of passing attempts",
-        "Difference in strict pass rate, in points. These four comparisons were chosen before training.",
+        "Difference in strict pass rate, in points, average of three training seeds. Comparisons chosen before training.",
     )  # fmt: skip
     chart.legend(90, [("blue", "All 200 tasks"), ("orange", "146 tasks that can be completed")])
-    left, zero, scale, top, step = 262, 350, 16.5, 112, 62
+    seeds = read("differences_by_seed.csv", ("seed", "arm", "minus", "task_type", "metric"), "points")
+    left, zero, scale, top, step = 262, 340, 13.6, 112, 62
     bottom = top + step * len(QUESTIONS)
     for tick in range(-5, 26, 5):
         x = zero + tick * scale
@@ -169,6 +179,9 @@ def differences_chart(theme: str) -> str:
             chart.line(zero + low * scale, y + offset, zero + high * scale, y + offset, color, 2)
             chart.dot(zero + value * scale, y + offset, color)
             chart.text(zero + high * scale + 10, y + offset + 4.5, signed(value), 13, weight=600)
+            per_seed = each_seed(seeds, (arm, other, group, STRICT), signed)
+            chart.text(WIDTH - 24, y + offset + 4.5, per_seed, 12, "muted", "end")
+    chart.text(WIDTH - 24, top - 8, "Each seed, points", 12, "muted", "end")
     chart.text(24, bottom + 45, "A line that crosses 0 means no clear difference. " + SEED_NOTE, 12, "muted")
     return chart.svg()
 
@@ -177,7 +190,7 @@ def task_types_chart(theme: str) -> str:
     scores = read("scores.csv", ("arm", "task_type", "metric"), "percent")
     chart = Chart(
         theme, 562, "The gains are in a few task types, and two kinds of refusal still always fail",
-        "Strict pass rate by task type, 18 or 19 tasks each",
+        "Strict pass rate by task type, 18 or 19 tasks each, average of three training seeds",
     )  # fmt: skip
     chart.legend(90, [("gray", "Raw"), ("blue", "Curated")])
     left, scale, top, step = 262, 5.2, 112, 34
@@ -200,7 +213,7 @@ def task_types_chart(theme: str) -> str:
         chart.text(WIDTH - 24, y + 5, label, 13, "text" if change else "muted", "end", 600 if change else 400)
     chart.text(WIDTH - 24, top - 8, "Change, points", 12, "muted", "end")
     chart.text(24, bottom + 45, "Shipped orders: neither model changed the order. Curated also gave the right reason and code.", 12, "muted")
-    chart.text(24, bottom + 62, "Few tasks per type and one training seed, so single rows are rough.", 12, "muted")
+    chart.text(24, bottom + 62, "Few tasks per type, so single rows are rough.", 12, "muted")
     return chart.svg()
 
 
