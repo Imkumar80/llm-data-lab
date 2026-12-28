@@ -1,0 +1,4 @@
+# These files are checked against SHA-256 checksums, or have their checksum recorded in run
+# manifests, so they need the same bytes on every platform.
+examples/tool_sim/splits/* text eol=lf
+*.jinja text eol=lf

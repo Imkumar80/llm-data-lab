@@ -1,6 +1,7 @@
 """CPU checks of the experiment queue, with small shell commands in place of GPU jobs."""
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,9 @@ try:
 finally:
     sys.path.pop(0)
 
+# Windows has no sh of its own, but Git for Windows provides one.
+needs_sh = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+
 
 @pytest.fixture
 def queue(tmp_path, monkeypatch):
@@ -25,13 +29,16 @@ def queue(tmp_path, monkeypatch):
 
 
 def stage(root, name, script, needs=()):
+    # sh treats the backslashes of a Windows path as escapes.
+    script = script.replace(str(root), root.as_posix())
     return Stage(name, ["sh", "-c", script], root / f"{name}.out", list(needs))
 
 
+@needs_sh
 def test_failed_stages_are_retried_and_only_block_what_needs_them(queue, tmp_path):
     flaky = f"echo x >> {tmp_path}/tries; [ $(wc -l < {tmp_path}/tries) -ge 2 ] && touch {{}}"
     stages = [
-        stage(tmp_path, "flaky", flaky.format(tmp_path / "flaky.out")),
+        stage(tmp_path, "flaky", flaky.format(f"{tmp_path}/flaky.out")),
         stage(tmp_path, "broken", "exit 3"),
         stage(tmp_path, "silent", "true"),  # Exit 0 without the output is a failure too.
         stage(tmp_path, "blocked", f"touch {tmp_path}/blocked.out", ["broken"]),
@@ -105,7 +112,7 @@ def test_curves_use_the_nearest_checkpoint_and_empty_validation_is_left_out(queu
         for name, file in (("curated_dpo", "dpo_pairs"), ("raw", "sft_trl")):
             command = queue.adjust(Stage(f"train-{name}-1", ["train"], tmp_path / "x"))
             assert ("--val-prepared" in command) == bool(rows)
-            assert not rows or command[-1].endswith(f"curated_val/{file}.parquet")
+            assert not rows or Path(command[-1]).parts[-2:] == ("curated_val", f"{file}.parquet")
 
 
 def test_comparison_uses_only_seeds_that_every_arm_finished(queue, tmp_path):
@@ -130,6 +137,7 @@ def test_comparison_uses_only_seeds_that_every_arm_finished(queue, tmp_path):
     assert arms() == {"base": 1, **dict.fromkeys(trained, 2)}
 
 
+@needs_sh
 def test_an_error_before_a_stage_does_not_end_the_queue(queue, tmp_path):
     broken = Stage("train-raw-1", ["true"], tmp_path / "x")  # arms.json does not exist.
     assert not queue.run([broken, stage(tmp_path, "later", f"touch {tmp_path}/later.out")])
@@ -137,15 +145,17 @@ def test_an_error_before_a_stage_does_not_end_the_queue(queue, tmp_path):
     assert log.count("FAILED train-raw-1 before starting") == 2 and "done later" in log
 
 
+@needs_sh
 def test_remaining_harness_errors_are_reported(queue, tmp_path):
     row = {"task_id": "t", "attempt": 0, "verdict": "INFRA"}
     text = json.dumps(row) + "\\n"
-    item = Stage("eval-base", ["sh", "-c", f"printf '{text}' > {tmp_path}/e.jsonl"],
+    item = Stage("eval-base", ["sh", "-c", f"printf '{text}' > {tmp_path.as_posix()}/e.jsonl"],
                  tmp_path / "e.jsonl")
     assert queue.run([item])
     assert "WARNING eval-base: 1 attempts" in (tmp_path / "queue.log").read_text()
 
 
+@needs_sh
 @pytest.mark.parametrize("stall, limit, reason", [
     (0.005, [], "no progress for 0.005 minutes"),
     (10, ["eval=0.005"], "still running after 0.005 minutes"),
@@ -166,6 +176,7 @@ def test_a_stuck_stage_is_stopped_retried_once_and_does_not_block_others(
     assert "SKIPPED eval-needs" in log and "done eval-free" in log
 
 
+@needs_sh
 def test_a_stage_that_keeps_writing_is_not_stuck(queue, tmp_path):
     queue.args.stall_minutes = 0.01
     script = f"for i in 1 2 3 4 5 6; do echo $i; sleep 0.3; done; touch {tmp_path}/eval-a.out"
