@@ -1,19 +1,80 @@
-# LLM Data Lab
+<p align="center">
+  <img src="docs/assets/readme/hero.gif" alt="LLM Data Lab. 1,242 real agent records sort themselves by what happened to them: 720 became SFT rows, 460 were failed runs, and 62 were broken or unusable." width="880">
+</p>
 
-**Turn AI-agent logs into SFT and DPO training files, and see why each record was left out.**
+<p align="center">
+  <a href="https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml"><img src="https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-1414ff.svg" alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS-0a0a0a.svg" alt="Linux, Windows and macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1414ff.svg" alt="License: MIT"></a>
+  <a href="https://huggingface.co/kumar2235/qwen3-4b-tool-sim-lora"><img src="https://img.shields.io/badge/Hugging%20Face-model-dcff4f.svg?logo=huggingface&logoColor=black" alt="Model on Hugging Face"></a>
+</p>
 
-[![Tests](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Model on Hugging Face](https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/kumar2235/qwen3-4b-tool-sim-lora)
+<p align="center">
+  <strong>LLM Data Lab</strong> turns the conversations your AI agent already logs into SFT and DPO training files.<br>
+  It checks them on the way, and tells you why each record was left out. Your logs stay on your computer.
+</p>
 
-LLM Data Lab reads the conversations your agent already logs and writes files you can train on. On the way it hides secrets it recognises, and leaves out broken runs and duplicates. It does not judge which good run is better. Your logs stay on your computer.
+```bash
+uv tool install "llm-data-lab[trajectories] @ https://github.com/Imkumar80/llm-data-lab/archive/refs/heads/main.zip"
+llm-data-lab studio
+```
 
-![The studio's overview of a made-up example: 7 of 17 records were exported for SFT, and the rest are shown with the reason they were left out](docs/assets/studio/overview.png)
+<p align="center">
+  <a href="#what-you-can-do">What you can do</a> &bull;
+  <a href="#quickstart">Quickstart</a> &bull;
+  <a href="#how-it-works">How it works</a> &bull;
+  <a href="#tested-on-real-logs">Real logs</a> &bull;
+  <a href="#benchmark-does-curated-data-train-a-better-agent">Benchmark</a> &bull;
+  <a href="#trained-model">Model</a> &bull;
+  <a href="#documentation">Docs</a> &bull;
+  <a href="#contributing">Contributing</a>
+</p>
 
-## Install
+---
 
-You need Python 3.11 or newer, on Linux, Windows or macOS. In a terminal:
+## What you can do
+
+These are screens from the studio, with its made-up example.
+
+<table>
+  <tr>
+    <td width="55%"><img src="docs/assets/studio/overview.webp" alt="A flow chart splits 17 made-up records into 7 exported for SFT, 3 failed runs, 3 with broken tool calls and 4 others." width="100%"></td>
+    <td width="45%">
+      <h3>See where every record went.</h3>
+      Each record has exactly one outcome, and the numbers always add up to your file. Click a group to see the records in it.
+    </td>
+  </tr>
+  <tr>
+    <td width="55%"><img src="docs/assets/studio/run.webp" alt="The messages of a made-up run, with the faulty tool call marked in red." width="100%"></td>
+    <td width="45%">
+      <h3>Find the message that broke it.</h3>
+      A run opens at the step that caused the problem: a tool that does not exist, arguments that are not valid JSON, or a call that never got an answer. Secrets it recognises are hidden.
+    </td>
+  </tr>
+  <tr>
+    <td width="55%"><img src="docs/assets/studio/pairs.webp" alt="A passing and a failing made-up run of the same task, side by side." width="100%"></td>
+    <td width="45%">
+      <h3>Compare a pass with a fail.</h3>
+      A DPO pair is made only from two runs of the same task. Read both side by side before you train on them.
+    </td>
+  </tr>
+  <tr>
+    <td width="55%"><img src="docs/assets/studio/tokens.webp" alt="Token counts for the made-up example, with a chart of conversation lengths against a chosen limit." width="100%"></td>
+    <td width="45%">
+      <h3>Know what fits before you train.</h3>
+      Count tokens with your model's own tokenizer. Pick from 12 major models, type any name from Hugging Face, or use your own file, and see how much would be cut off.
+    </td>
+  </tr>
+</table>
+
+## Quickstart
+
+You need Python 3.11 or newer. No GPU, account or API key.
+
+### 1. Install
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), use the command at the top of this page. With pip:
 
 ```bash
 python -m venv ldl-env
@@ -23,69 +84,69 @@ python -m pip install "llm-data-lab[trajectories] @ https://github.com/Imkumar80
 
 On some systems the first command is `python3`. If PowerShell refuses to run `activate`, use Command Prompt. Windows on ARM is not supported yet, because one dependency has no ready-made package for it.
 
-## Use it in the browser
+### 2. Open the studio
 
 ```bash
 llm-data-lab studio
 ```
 
-Open the address it prints. Click **Try the made-up example**, or choose your own log file and say which field marks a good run. You can then:
+Open the address it prints, then click **Try the made-up example** or choose your own log. Say which field marks a good run, and the studio checks every record.
 
-- see where every record went, and why;
-- read each run, opened at the message that caused the problem;
-- compare the passing and the failing run of a DPO pair;
-- count tokens with your model's own tokenizer, and see which conversations are too long for it;
-- download the training files.
+> [!IMPORTANT]
+> Download your files before you stop the studio. It works on a private copy of your log, and deletes everything it made when it stops.
 
-**Download your files before you stop the studio.** It works on a private copy of your log and deletes everything it made when it stops.
-
-The studio runs only on your computer. Its one use of the internet is to fetch a tokenizer you pick from Hugging Face, and nothing about your log is sent. For large logs, choose a big disk with `--work-dir`.
-
-## Use it in the terminal
+### Or use one command
 
 ```bash
 llm-data-lab prepare logs.jsonl -o training_data
 ```
 
-`logs.jsonl` holds one conversation per line, with a label saying whether the agent succeeded:
+`logs.jsonl` holds one conversation per line, with a label saying whether the agent succeeded. Include `tools` with your tool definitions if the agent calls any.
 
 ```json
 {"messages": [{"role": "user", "content": "Weather in Goa?"}, {"role": "assistant", "content": "31C and sunny."}], "verdict": "pass"}
 ```
 
-Include `tools` with your tool definitions if the agent calls any. The command prints what it kept, what it left out and why, then writes:
-
-| File | Contents |
+| It writes | Contents |
 | --- | --- |
 | `sft_trl.train.parquet`, `sft_trl.val.parquet` | Passing conversations, for SFT |
 | `dpo_pairs.train.parquet`, `dpo_pairs.val.parquet` | A pass and a fail for the same task, for DPO |
 | `curated.parquet` | Every conversation that was kept, with its verdict |
 | `audit_report.json` | Counts, checksums and settings |
 
-If your logs have no `verdict`:
-
-| Your logs | Add |
+| If your logs have no `verdict` | Add |
 | --- | --- |
 | A field such as `resolved` holds true or false, or pass or fail | `--label-field resolved` |
 | Each run has a numeric `reward` | `--pass-reward 1` |
 | Every conversation is a good example | `--unlabelled pass` |
 
-To change the rules, copy the [default settings](src/llm_data_lab/trajectories/default_curate.yaml) and pass your copy with `-c`.
+## How it works
 
-## Which logs it reads
+```mermaid
+flowchart LR
+    A[Your agent logs] --> B[Read the format]
+    B --> C[Hide secrets]
+    C --> D[Check every run]
+    D --> E[Split by task]
+    E --> F[SFT rows]
+    E --> G[DPO pairs]
+    D --> H[Left out, with the reason]
+```
 
-- OpenAI and Anthropic `messages`, with tool calls
-- ShareGPT `conversations`
-- A `trajectory` list, or JSON stored as text
-- Harbor ATIF v1 files and job folders. Job folders have only been tested on made-up jobs.
+- **It reads** OpenAI and Anthropic `messages` with tool calls, ShareGPT `conversations`, a `trajectory` list, JSON stored as text, and Harbor ATIF v1. The studio opens JSONL, JSON and Parquet files; Harbor job folders need the terminal, and have only been tested on made-up jobs.
+- **It leaves out** broken tool calls, runs that ended on a server error, duplicates and runs without a label. A server error is never counted as the agent's mistake.
+- **It splits by task,** so attempts at one task never land in both the training and the validation file.
+- **You can change the rules.** Copy the [default settings](src/llm_data_lab/trajectories/default_curate.yaml) and pass your copy with `-c`.
+- **It stays local.** The studio answers only to your own computer. Its one use of the internet is to fetch a tokenizer you pick, and nothing about your log is sent.
 
-The studio opens JSONL, JSON and Parquet files; Harbor job folders need the terminal. Plain question-and-answer datasets are not agent logs, and are refused with an explanation.
+## Tested on real logs
 
-## How it has been tested
+| | Result | Details |
+| --- | --- | --- |
+| **Eight public sources** | 1,242 records, and all eight sources gave training rows: 720 for SFT | [Report](docs/real_logs_report.md) |
+| **A 5 GB log** | 6 min 38 s and 2.9 GB of memory with `prepare`, on a shared 32-thread computer | [Benchmark](docs/large_log_benchmark.md) |
 
-**Real logs.** On 1,242 records from eight public sources, all eight gave training rows, 720 for SFT in total. On three clean datasets with a success field, a ten-line script kept the same number of runs, so do not expect the tool to choose better ones. Nobody independent has reviewed these results yet. [Read the report](docs/real_logs_report.md).
-
-**Large logs.** `prepare` took 6 minutes 38 seconds and 2.9 GB of memory on a 5 GB public log. That is one run, on a shared 32-thread computer, and nothing larger was tried. [Read the benchmark](docs/large_log_benchmark.md).
+The 5 GB time is from one run, and nothing larger was tried. On three clean datasets with a success field, a ten-line script kept the same number of runs, so do not expect the tool to choose better ones. Nobody independent has reviewed these results yet.
 
 ## Benchmark: does curated data train a better agent?
 
@@ -103,10 +164,16 @@ We trained Qwen3-4B on tool-calling traces from a [simulated shop](examples/tool
   <img alt="Differences in strict pass rate on all 200 tasks, averaged over three training seeds, with 95% intervals. Curated minus raw +16.3 (11.3 to 21.7). Curated minus random part of raw +11.2 (6.8 to 15.8). Curated minus random part of passes +0.5 (-1.2 to 2.5). Curated trained longer minus passes only -0.5 (-2.0 to 1.0)." src="docs/assets/tool_sim_dev/differences-light.svg" width="860">
 </picture>
 
+<details>
+<summary>Results for each type of task</summary>
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/task_types-dark.svg">
   <img alt="Strict pass rate by task type for raw and curated. The largest gains are refusing to cancel shipped orders, 2% to 100%, and replacing an order, 52% to 91%. Refusing refunds and requests about another customer's order stay at 0% for both." src="docs/assets/tool_sim_dev/task_types-light.svg" width="860">
 </picture>
+
+</details>
 
 **What it does not show**
 
@@ -135,42 +202,27 @@ The adapters from this benchmark are on Hugging Face: **[kumar2235/qwen3-4b-tool
 
 - It finds secrets by known patterns and can miss some. Check the files before you share them.
 - Verdicts come from your logs. If a label is wrong, the training row will be too.
+- Plain question-and-answer datasets are not agent logs. The studio refuses them and says why.
 - The studio cannot change a verdict yet.
-- It prepares data. Training stays in Transformers, TRL or another library; see the [TRL examples](examples/trl_integrations/README.md).
+- It prepares data. Training stays in Transformers, TRL or another library.
 
-Next is wider support for runs from RL environments: testing real Harbor jobs, then a reader for Nacra rollouts.
-
-## Plain-text data
-
-The package also cleans, deduplicates, filters, splits and checks plain-text JSONL. These commands need no extra packages. The [command guide](docs/guide.md) covers them, and the [AG News report](docs/ag_news_ablation_report.md) shows them on a public dataset.
+**Next:** wider support for runs from RL environments, starting with real Harbor jobs and then a reader for [Nacra](https://github.com/mendotaAI/nacra) rollouts.
 
 ## Documentation
 
 | | |
 | --- | --- |
 | [Command guide](docs/guide.md) | Every command, with examples |
-| [Data schemas](docs/data_schemas.md) | Fields of each input, output and report |
-| [Architecture](docs/architecture.md) and [decisions](docs/adr/README.md) | How it is built, and why |
+| [Plain-text data](docs/guide.md#prepare-and-inspect-a-corpus) | Clean, deduplicate, filter and split a text corpus, with no extra packages. Shown on a public dataset in the [AG News report](docs/ag_news_ablation_report.md) |
+| [Data schemas](docs/data_schemas.md) | The fields of each input, output and report |
+| [TRL examples](examples/trl_integrations/README.md) | Train LoRA adapters on the files this tool writes |
 | [Simulated shop](examples/tool_sim/README.md) | The benchmark's setup and all its scores |
+| [Architecture](docs/architecture.md) and [decisions](docs/adr/README.md) | How it is built, and why |
 
-## Help and contributions
+## Contributing
 
-Feedback, bug reports and code are welcome. [Open an issue](https://github.com/Imkumar80/llm-data-lab/issues) if a log does not load or a check gets something wrong. Please send a small made-up example, never a private log.
+Feedback, bug reports and code are welcome. If a log does not load, or a check gets something wrong, [open an issue](https://github.com/Imkumar80/llm-data-lab/issues) with a small made-up example. Never send a private log. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project, and [SECURITY.md](SECURITY.md) how to report a security problem.
 
-### Development
+## License
 
-```bash
-git clone https://github.com/Imkumar80/llm-data-lab.git
-cd llm-data-lab
-python -m venv .venv
-source .venv/bin/activate               # Windows: .venv\Scripts\activate
-python -m pip install -e ".[dev,trajectories]"
-python -m pytest
-ruff check .
-```
-
-Tests use small made-up data and download nothing. To check an installed copy from start to finish, run `tests/smoke_studio.py` outside the repository.
-
-## Origin and license
-
-Made by Kumar R Shet. The project grew from data work in [KannadaSLM](https://github.com/Imkumar80/KannadaSLM). MIT licensed; see [LICENSE](LICENSE).
+Made by [Kumar R Shet](https://github.com/Imkumar80). The project grew from data work in [KannadaSLM](https://github.com/Imkumar80/KannadaSLM). [MIT licensed](LICENSE).

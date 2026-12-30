@@ -2,7 +2,7 @@
 
 Details for every command. For the short version, start with the [README](../README.md).
 
-The examples assume a copy of the repository, installed for editing as described under [Development](../README.md#development).
+The examples assume a copy of the repository, installed for editing as described under [Contributing](../CONTRIBUTING.md#set-up-the-project).
 
 - Agent logs: [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces), the two halves of `prepare`
 - Plain text: [clean, deduplicate, filter and split](#prepare-and-inspect-a-corpus), [token statistics](#tokenizer-aware-statistics), [CPT, SFT and DPO files](#prepare-training-data), [overlap checks](#split-overlap-checks)
