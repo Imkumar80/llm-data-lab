@@ -8,6 +8,7 @@ npm run dev      # http://localhost:5173
 npm run build    # type-checks, then writes dist/
 ```
 
-`src/landing/` is the landing page. `src/data/benchmark.ts` holds the benchmark numbers, copied from
-`docs/assets/tool_sim_dev/*.csv`; update it if those files change. The `#/studio` route is a placeholder
-until the Trajectory Studio is built.
+`src/landing/` is the landing page. Its numbers are copied by hand, so update them if the sources change:
+
+- `src/data/benchmark.ts` from `docs/assets/tool_sim_dev/*.csv`
+- `src/data/realLogs.ts` from section 1 of `docs/real_logs_report.md`
