@@ -57,7 +57,7 @@ const tag = (outcome) => { const [name, back, front] = OUTCOMES[outcome]; return
 function header(run, page) {
   const links = run && run.stage === "done" ? [["overview", "Overview"], ["records", "Records"], ["pairs", "DPO pairs"], ["tokens", "Tokens"], ["export", "Export"]] : [];
   bar.replaceChildren(h("div", { class: "wrap" },
-    h("a", { class: "brand", href: "#/" }, "LLM Data Lab Studio"),
+    h("a", { class: "brand", href: "#/" }, h("img", { src: "/static/logo.svg", alt: "", width: "30", height: "30" }), "LLM Data Lab Studio"),
     run && h("span", { class: "file", title: run.name }, run.name, run.example && " (made up)"),
     links.length > 0 && h("nav", { "aria-label": "Workspace" }, links.map(([id, name]) => h("a", { href: `#/run/${run.id}/${id}`, "aria-current": page === id ? "page" : null }, name)))));
 }

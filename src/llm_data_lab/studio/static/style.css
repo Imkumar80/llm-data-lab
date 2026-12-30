@@ -39,10 +39,10 @@ input, select { font: inherit; background: var(--paper); border: 1.5px solid var
 
 /* Header */
 #bar { background: var(--klein); color: #fff; }
-#bar .wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 2rem; padding-top: 0.85rem; }
-#bar .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.03em; text-decoration: none; padding-bottom: 0.85rem; }
+#bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 2rem; padding-top: 0.85rem; }
+#bar .brand { display: flex; align-items: center; gap: 0.65rem; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.03em; text-decoration: none; padding-bottom: 0.7rem; } #bar .brand img { border: 2px solid #fff; }
 #bar .file { font-family: var(--mono); font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34ch; padding-bottom: 0.85rem; }
-#bar nav { display: flex; gap: 0.25rem; margin-left: auto; overflow-x: auto; }
+#bar nav { display: flex; gap: 0.25rem; margin-left: auto; overflow-x: auto; align-self: flex-end; }
 #bar nav a { text-decoration: none; padding: 0.5rem 0.9rem 0.8rem; font-weight: 650; white-space: nowrap; }
 #bar nav a:hover { text-decoration: underline; }
 #bar nav a[aria-current] { background: var(--bone); color: var(--night); }
