@@ -14,7 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from llm_data_lab.trajectories.schema import Trajectory, TrajectorySignals
+from llm_data_lab.trajectories.schema import Trajectory, TrajectorySignals, compute_signals
 
 CATALOG_SCHEMA_VERSION = 1
 _VERSION_KEY = b"llm_data_lab.trajectory_schema_version"
@@ -33,6 +33,7 @@ CATALOG_SCHEMA = pa.schema(
         pa.field("has_env_error", pa.bool_(), nullable=False),
         pa.field("has_secret_leak", pa.bool_(), nullable=False),
         pa.field("has_recovery", pa.bool_(), nullable=False),
+        pa.field("last_result_is_env_error", pa.bool_(), nullable=False),
         pa.field("turn_count", pa.int64(), nullable=False),
         pa.field("action_skeleton_hash", pa.string(), nullable=False),
         *(pa.field(name, pa.string(), nullable=False) for name in _JSON_COLUMNS),
@@ -55,10 +56,17 @@ def trajectory_to_row(trajectory: Trajectory) -> dict[str, Any]:
 
 def row_to_trajectory(row: dict[str, Any]) -> Trajectory:
     fields = dict(row)
-    fields["signals"] = {name: fields.pop(name) for name in _SIGNAL_COLUMNS}
+    # Catalogs written before a signal was added do not have its column.
+    missing = [name for name in _SIGNAL_COLUMNS if name not in fields]
+    fields["signals"] = {name: fields.pop(name) for name in _SIGNAL_COLUMNS if name in fields}
     for name in _JSON_COLUMNS:
         fields[name] = json.loads(fields[name])
-    return Trajectory.model_validate(fields)
+    trajectory = Trajectory.model_validate(fields)
+    if missing:
+        computed = compute_signals(trajectory)
+        for name in missing:
+            setattr(trajectory.signals, name, getattr(computed, name))
+    return trajectory
 
 
 class CatalogWriter:

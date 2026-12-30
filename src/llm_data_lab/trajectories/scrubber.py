@@ -78,14 +78,17 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "GENERIC_SECRET",
         re.compile(
             _SECRET_NAME + r"\\?[\"']?\s*[:=]\s*\\?[\"']?"
-            r"(?P<secret>(?=[^\s\"'&,;<>{}()\[\]\\\d]{0,256}\d)[^\s\"'&,;<>{}()\[\]\\]{8,})",
+            r"(?P<secret>(?=[^\s\"'&,;<>{}()\[\]\\\d]{0,256}\d)[^\s\"'&,;<>{}()\[\]\\]{8,})"
+            # Code such as token=self.make_token2(...) is a call, not a value.
+            r"(?![^\s\"'&,;<>{}()\[\]\\]|\()",
             re.IGNORECASE,
         ),
     ),
     (
         "EMAIL",
         re.compile(
-            r"(?<![A-Za-z0-9._%+-])(?!git@)[A-Za-z0-9._%+-]{1,64}@"
+            # The name needs a letter or digit: "+@app.route" is a decorator in a diff.
+            r"(?<![A-Za-z0-9._%+-])(?!git@)(?=[._%+-]{0,64}[A-Za-z0-9])[A-Za-z0-9._%+-]{1,64}@"
             r"(?:[A-Za-z0-9-]{1,63}\.)+"
             r"(?!(?:png|jpe?g|gif|svg|webp)\b)[A-Za-z]{2,24}(?![A-Za-z0-9])"
         ),
@@ -95,7 +98,7 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "PHONE",
         re.compile(
             r"(?<![\w.+-])(?:"
-            r"\+(?!\d{4}-\d{2}-\d{2})\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,12}"
+            r"\+(?!0|\d{4}-\d{2}-\d{2})\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,12}"
             r"|(?:\(\d{3}\) ?|\d{3}[-.])\d{3}[-.]\d{4}"
             r")(?![\w-]|\.\d)"
         ),

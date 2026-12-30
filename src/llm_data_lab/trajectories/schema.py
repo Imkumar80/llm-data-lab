@@ -59,6 +59,7 @@ class TrajectorySignals(_Model):
     has_env_error: bool = False
     has_secret_leak: bool = False
     has_recovery: bool = False
+    last_result_is_env_error: bool = False
     turn_count: int = 0
     action_skeleton_hash: str = ""
 
@@ -127,7 +128,7 @@ def compute_action_skeleton_hash(task_hash: str, steps: list[Step]) -> str:
 ENV_ERROR_RE = re.compile(
     r"""
     \b(?:HTTP(?:/\d(?:\.\d)?)?|status(?:[ _-]?code)?|error(?:[ _-]?code)?)
-        ["']?\s*[:=]?\s*["']?(?:429|5\d\d)\b
+        ["']?[^\S\n]*[:=]?[^\S\n]*["']?(?:429|5\d\d)\b
     | \b429\s+Too\s+Many\s+Requests | \btoo\s+many\s+requests\b
     | \b(?:500\s+)?internal\s+server\s+error\b
     | \b(?:502\s+)?bad\s+gateway\b
@@ -138,9 +139,17 @@ ENV_ERROR_RE = re.compile(
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+# A tool reports its own failure first. Further in, the same words are almost always file
+# contents, such as a test that returns status 500.
+ENV_ERROR_WINDOW = 200
 TOOL_ERROR_RE = re.compile(
     r"\s*(?:\w*(?:error|exception)\b|traceback \(most recent call last\))", re.IGNORECASE
 )
+
+
+def _reports_env_error(content: str) -> bool:
+    match = ENV_ERROR_RE.search(content)
+    return match is not None and match.start() < ENV_ERROR_WINDOW
 
 
 def observation_failed(trajectory: Trajectory, step: Step) -> bool:
@@ -149,26 +158,37 @@ def observation_failed(trajectory: Trajectory, step: Step) -> bool:
     metadata = trajectory.extra.get("step_metadata", {}).get(str(step.idx), {})
     return bool(
         metadata.get("is_error") is True
-        or ENV_ERROR_RE.search(content)
+        or _reports_env_error(content)
         or TOOL_ERROR_RE.match(content)
     )
 
 
+FINAL_TOOLS = {"finish", "submit"}
+
+
 def _is_tool_compliant(trajectory: Trajectory) -> bool:
     declared = set(trajectory.declared_tools)
-    unanswered: set[str] = set()
+    unanswered: dict[str, str] = {}
+    answered_names: set[str] = set()
     for step in trajectory.steps:
         for call in step.tool_calls:
             if declared and call.name not in declared:
                 return False
             if not call.id or call.id in unanswered:
                 return False
-            unanswered.add(call.id)
+            unanswered[call.id] = call.name
         if step.role == "tool":
             if step.tool_call_id not in unanswered:
                 return False
-            unanswered.remove(step.tool_call_id)
-    return not unanswered
+            answered_names.add(unanswered.pop(step.tool_call_id))
+    if not unanswered:
+        return True
+    # A run may end with a call that nothing answers, such as "finish" or "submit". A tool that
+    # was answered earlier in the run is different: there the run was cut off.
+    last = {call.id for call in trajectory.steps[-1].tool_calls}
+    # Some agents submit twice, and only the first gets a reply asking them to check their work.
+    cut_off = answered_names & set(unanswered.values()) - FINAL_TOOLS
+    return bool(answered_names) and unanswered.keys() == last and not cut_off
 
 
 def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
@@ -188,7 +208,7 @@ def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
             continue
         # An answer without a known call can never be matched to a retry.
         action = calls.get(step.tool_call_id or "", f"unknown:{step.idx}")
-        if ENV_ERROR_RE.search(step.content or ""):
+        if _reports_env_error(step.content or ""):
             has_env_error = True
             unresolved.add(action)
         elif not observation_failed(trajectory, step):
@@ -196,6 +216,12 @@ def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
             later_success = later_success or failed_before
         failed_before = failed_before or observation_failed(trajectory, step)
     return has_env_error, not unresolved if has_env_error else later_success
+
+
+def _last_result_is_env_error(steps: list[Step]) -> bool:
+    """Whether the last tool result is an environment error, even if the agent then replied."""
+    last = next((step for step in reversed(steps) if step.role == "tool"), None)
+    return last is not None and _reports_env_error(last.content or "")
 
 
 def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
@@ -207,6 +233,7 @@ def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
         has_env_error=has_env_error,
         has_secret_leak=trajectory.signals.has_secret_leak,
         has_recovery=has_recovery,
+        last_result_is_env_error=_last_result_is_env_error(trajectory.steps),
         turn_count=sum(step.role != "system" for step in trajectory.steps),
         action_skeleton_hash=compute_action_skeleton_hash(
             trajectory.task_hash, trajectory.steps

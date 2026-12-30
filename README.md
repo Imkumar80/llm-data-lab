@@ -1,12 +1,12 @@
 # LLM Data Lab
 
-**Turn raw AI-agent logs into clean SFT and DPO training files.**
+**Convert raw AI-agent logs into SFT and DPO training files, and check them on the way.**
 
 [![Tests](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-LLM Data Lab reads the conversations your agent already logs, removes secrets, broken runs, and duplicates, and writes files you can train on. It also cleans, splits, and checks plain-text JSONL corpora. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
+LLM Data Lab reads the conversations your agent already logs, in several common formats, and writes files you can train on. Along the way it redacts secrets and leaves out broken runs and duplicates. It does not judge which good run is better. It also cleans, splits, and checks plain-text JSONL corpora. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
 
 The project grew from data curation work in [KannadaSLM](https://github.com/Imkumar80/KannadaSLM). Language-specific rules are configurable and are not applied as universal defaults.
 
@@ -25,7 +25,7 @@ llm-data-lab prepare logs.jsonl -o training_data
 {"messages": [{"role": "user", "content": "Weather in Goa?"}, {"role": "assistant", "content": "31C and sunny."}], "verdict": "pass"}
 ```
 
-Include `tools` with your tool definitions if the agent calls any. The command prints what it kept, what it left out, and why, then writes:
+Include `tools` with your tool definitions if the agent calls any. ShareGPT `conversations`, a `trajectory` list, JSON stored as text, and Harbor's ATIF v1 files are detected too; for Harbor, pass the job folder and the labels come from its results. The command prints what it kept, what it left out, and why, then writes:
 
 | File | Contents |
 | --- | --- |
@@ -34,7 +34,7 @@ Include `tools` with your tool definitions if the agent calls any. The command p
 | `curated.parquet` | Every conversation that was kept, with its verdict |
 | `audit_report.json` | Counts, checksums, and settings |
 
-**No labels?** Use `--pass-reward 1` if your logs have a `reward`, or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
+**No `verdict`?** Use `--label-field resolved` if a field named `resolved` holds true or false, or pass or fail; `--pass-reward 1` if your logs have a `reward`; or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. See [how it did on eight public log sources](docs/real_logs_report.md). To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
 
 ## What it does
 

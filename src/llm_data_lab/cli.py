@@ -50,6 +50,7 @@ def _run_trajectory_command(args: argparse.Namespace) -> dict[str, Any]:
                 scrub=args.scrub,
                 pass_reward=args.pass_reward,
                 unlabelled=args.unlabelled,
+                label_field=args.label_field,
             )
         if args.command == "ingest":
             from llm_data_lab.trajectories.ingest import ingest_traces
@@ -202,7 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
         "prepare",
         help="Turn raw agent logs into SFT and DPO files in one step (requires [trajectories]).",
     )
-    prepare.add_argument("input", help="JSONL logs with an OpenAI or Anthropic 'messages' list.")
+    prepare.add_argument("input", help="Agent logs (.jsonl or .json) or a Harbor job folder.")
     prepare.add_argument("-o", "--output", required=True, help="Directory to write.")
     prepare.add_argument("-c", "--config", help="YAML curation config, instead of the default.")
     prepare.add_argument("--scrub", choices=SCRUB_MODES, default="redact",
@@ -210,6 +211,10 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument(
         "--pass-reward", type=float, metavar="REWARD",
         help="Without a verdict, count this reward or more as a pass and less as a fail.",
+    )
+    prepare.add_argument(
+        "--label-field", metavar="NAME",
+        help="Field that says true or false, or pass or fail. Use dots for nested fields.",
     )
     prepare.add_argument(
         "--unlabelled", choices=UNLABELLED_MODES, default="skip",

@@ -3,8 +3,8 @@ version: 1
 
 rules:
   quarantine_if:            # evaluated in order; the first match sets the verdict
-    - name: infra_failure   # a timeout, 429, or 5xx that the agent never got past
-      cel: "signals.has_env_error && !signals.has_recovery"
+    - name: infra_failure   # the last tool result is a timeout, 429, or 5xx
+      cel: "signals.last_result_is_env_error"
       set_verdict: INFRA
     - name: broken_schema_or_tools
       cel: "signals.schema_valid == false || signals.tool_compliant == false"
