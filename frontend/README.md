@@ -12,3 +12,6 @@ npm run build    # type-checks, then writes dist/
 
 - `src/data/benchmark.ts` from `docs/assets/tool_sim_dev/*.csv`
 - `src/data/realLogs.ts` from section 1 of `docs/real_logs_report.md`
+- `src/data/largeLog.ts` from `docs/large_log_benchmark.md`
+
+`src/assets/*.webp` are screenshots of the studio with its made-up example. Retake them when the studio changes. The fonts in `src/fonts/` are under the SIL Open Font License.
