@@ -23,6 +23,7 @@ llm-data-lab studio
 <p align="center">
   <a href="#what-you-can-do">What you can do</a> &bull;
   <a href="#quickstart">Quickstart</a> &bull;
+  <a href="docs/user_guide.md">User guide</a> &bull;
   <a href="#how-it-works">How it works</a> &bull;
   <a href="#tested-on-real-logs">Real logs</a> &bull;
   <a href="#benchmark-does-curated-data-train-a-better-agent">Benchmark</a> &bull;
@@ -35,32 +36,37 @@ llm-data-lab studio
 
 ## What you can do
 
-These are screens from the studio, with its made-up example.
+<p align="center">
+  <a href="docs/assets/video/llm-data-lab.mp4"><img src="docs/assets/video/poster.webp" alt="Watch the 42-second video" width="720"></a><br>
+  <a href="docs/assets/video/llm-data-lab.mp4">Watch the video</a> (42 seconds, no sound)
+</p>
+
+These are recordings of the studio, with its made-up example.
 
 <table>
   <tr>
-    <td width="55%"><img src="docs/assets/studio/overview.webp" alt="A flow chart splits 17 made-up records into 7 exported for SFT, 3 failed runs, 3 with broken tool calls and 4 others." width="100%"></td>
+    <td width="55%"><img src="docs/assets/studio/flow.gif" alt="A flow chart splits 17 made-up records into 7 exported for SFT, 3 failed runs, 3 with broken tool calls and 4 others." width="100%"></td>
     <td width="45%">
       <h3>See where every record went.</h3>
       Each record has exactly one outcome, and the numbers always add up to your file. Click a group to see the records in it.
     </td>
   </tr>
   <tr>
-    <td width="55%"><img src="docs/assets/studio/run.webp" alt="The messages of a made-up run, with the faulty tool call marked in red." width="100%"></td>
+    <td width="55%"><img src="docs/assets/studio/run.gif" alt="The messages of a made-up run, with the faulty tool call marked in red." width="100%"></td>
     <td width="45%">
       <h3>Find the message that broke it.</h3>
       A run opens at the step that caused the problem: a tool that does not exist, arguments that are not valid JSON, or a call that never got an answer. Secrets it recognises are hidden.
     </td>
   </tr>
   <tr>
-    <td width="55%"><img src="docs/assets/studio/pairs.webp" alt="A passing and a failing made-up run of the same task, side by side." width="100%"></td>
+    <td width="55%"><img src="docs/assets/studio/pairs.gif" alt="A passing and a failing made-up run of the same task, side by side." width="100%"></td>
     <td width="45%">
       <h3>Compare a pass with a fail.</h3>
       A DPO pair is made only from two runs of the same task. Read both side by side before you train on them.
     </td>
   </tr>
   <tr>
-    <td width="55%"><img src="docs/assets/studio/tokens.webp" alt="Token counts for the made-up example, with a chart of conversation lengths against a chosen limit." width="100%"></td>
+    <td width="55%"><img src="docs/assets/studio/tokens.gif" alt="Token counts for the made-up example, with a chart of conversation lengths against a chosen limit." width="100%"></td>
     <td width="45%">
       <h3>Know what fits before you train.</h3>
       Count tokens with your model's own tokenizer. Pick from 12 major models, type any name from Hugging Face, or use your own file, and see how much would be cut off.
@@ -90,7 +96,7 @@ On some systems the first command is `python3`. If PowerShell refuses to run `ac
 llm-data-lab studio
 ```
 
-Open the address it prints, then click **Try the made-up example** or choose your own log. Say which field marks a good run, and the studio checks every record.
+Open the address it prints, then click **Try the made-up example** or choose your own log. Say which field marks a good run, and the studio checks every record. The [user guide](docs/user_guide.md) explains each step with pictures.
 
 > [!IMPORTANT]
 > Download your files before you stop the studio. It works on a private copy of your log, and deletes everything it made when it stops.
@@ -212,6 +218,7 @@ The adapters from this benchmark are on Hugging Face: **[kumar2235/qwen3-4b-tool
 
 | | |
 | --- | --- |
+| [User guide](docs/user_guide.md) | From installing to downloading your files, with pictures and fixes for common problems |
 | [Command guide](docs/guide.md) | Every command, with examples |
 | [Plain-text data](docs/guide.md#prepare-and-inspect-a-corpus) | Clean, deduplicate, filter and split a text corpus, with no extra packages. Shown on a public dataset in the [AG News report](docs/ag_news_ablation_report.md) |
 | [Data schemas](docs/data_schemas.md) | The fields of each input, output and report |
