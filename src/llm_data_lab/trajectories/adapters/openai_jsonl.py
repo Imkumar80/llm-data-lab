@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ ROLES = {
     "tool": "tool",
 }
 THINKING_FIELDS = ("thinking", "reasoning_content", "reasoning")
+VERDICT_ALIASES = {"pass": Verdict.GENUINE_PASS, "fail": Verdict.GENUINE_FAIL}
 TEXT_BLOCKS = {"text", "input_text", "output_text"}
 
 
@@ -207,6 +208,8 @@ def _convert(row: dict[str, Any], record_number: int) -> Trajectory:
     verdict = row.get("verdict")
     if verdict is None:
         verdict = Verdict.PENDING
+    elif isinstance(verdict, str) and verdict.lower() in VERDICT_ALIASES:
+        verdict = VERDICT_ALIASES[verdict.lower()]
     elif verdict not in [item.value for item in Verdict]:
         raise ValueError(f"{where}: unknown verdict")
     verdict = Verdict(verdict)
@@ -243,18 +246,49 @@ def _convert(row: dict[str, Any], record_number: int) -> Trajectory:
     )
 
 
+def _parse_line(line: bytes, record_number: int) -> dict[str, Any]:
+    where = f"Record {record_number}"
+    try:
+        row = json.loads(line.decode("utf-8-sig" if record_number == 1 else "utf-8"))
+    except UnicodeDecodeError:
+        raise ValueError(f"{where}: not valid UTF-8") from None
+    except (ValueError, RecursionError):
+        raise ValueError(f"{where}: invalid JSON") from None
+    if not isinstance(row, dict):
+        raise TypeError(f"{where}: each line must be a JSON object")
+    return row
+
+
+def _convert_checked(row: dict[str, Any], record_number: int) -> Trajectory:
+    try:
+        return _convert(row, record_number)
+    except ValidationError as exc:
+        fields = sorted({str(error["loc"][0]) for error in exc.errors() if error["loc"]})
+        raise ValueError(
+            f"Record {record_number}: invalid value for {', '.join(fields) or 'record'}"
+        ) from None
+
+
 class OpenAIJsonlAdapter:
     """Reads one conversation per line from its ``messages`` list."""
 
     name = "openai_jsonl"
 
-    def iter_trajectories(self, path: str | Path) -> Iterator[tuple[int, Trajectory]]:
-        for record_number, row in enumerate(read_jsonl(path), 1):
-            try:
-                trajectory = _convert(row, record_number)
-            except ValidationError as exc:
-                fields = sorted({str(error["loc"][0]) for error in exc.errors() if error["loc"]})
-                raise ValueError(
-                    f"Record {record_number}: invalid value for {', '.join(fields) or 'record'}"
-                ) from None
-            yield record_number, trajectory
+    def iter_trajectories(
+        self, path: str | Path, on_error: Callable[[str], None] | None = None
+    ) -> Iterator[tuple[int, Trajectory]]:
+        if on_error is None:
+            for record_number, row in enumerate(read_jsonl(path), 1):
+                yield record_number, _convert_checked(row, record_number)
+            return
+        # Read bytes, so that one badly encoded line does not end the whole file.
+        with Path(path).open("rb") as handle:
+            for record_number, line in enumerate(handle, 1):
+                if not line.strip():
+                    continue
+                try:
+                    trajectory = _convert_checked(_parse_line(line, record_number), record_number)
+                except (TypeError, ValueError) as exc:
+                    on_error(str(exc))
+                    continue
+                yield record_number, trajectory
