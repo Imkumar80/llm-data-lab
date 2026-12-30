@@ -168,18 +168,57 @@ def observation_failed(trajectory: Trajectory, step: Step) -> bool:
 
 
 FINAL_TOOLS = {"finish", "submit"}
+NO_SUCH_TOOL_RE = re.compile(
+    r"\btool\b.*\b(?:does\s+not\s+exists?|not\s+found|is\s+not\s+available)\b"
+    r"|\b(?:unknown|no\s+such|invalid)\s+(?:tool|function)\b",
+    re.IGNORECASE,
+)
+
+
+def _listed_in_prompt(name: str, steps: list[Step]) -> bool:
+    """Whether a system prompt defines this exact tool, as in ``{"name": "search"}``."""
+    spellings = {json.dumps(name), json.dumps(name, ensure_ascii=False)}
+    pattern = re.compile(r'"name"\s*:\s*(?:' + "|".join(map(re.escape, spellings)) + ")")
+    return any(step.role == "system" and pattern.search(step.content or "") for step in steps)
+
+
+def _unknown_tool_step(trajectory: Trajectory, declared: set[str]) -> int | None:
+    """Return the first step that calls a tool the agent did not have, or None.
+
+    Some logs list a tool in the prompt but not in the ``tools`` field. Such a call is
+    accepted only when the prompt defines the tool and the tool gave a real answer.
+    """
+    waiting: dict[str, int] = {}
+    listed: dict[str, bool] = {}
+    for step in trajectory.steps:
+        for call in step.tool_calls:
+            if call.name in declared:
+                continue
+            if call.name not in listed:
+                listed[call.name] = bool(call.name) and _listed_in_prompt(
+                    call.name, trajectory.steps
+                )
+            if not listed[call.name]:
+                return step.idx
+            waiting[call.id] = step.idx
+        if step.role == "tool" and step.tool_call_id in waiting:
+            answer = (step.content or "").strip()
+            called_at = waiting.pop(step.tool_call_id)
+            if not answer or NO_SUCH_TOOL_RE.search(answer[:200]):
+                return called_at
+    return min(waiting.values(), default=None)
 
 
 def tool_problem(trajectory: Trajectory) -> tuple[str, int] | None:
     """Return what is wrong with the tool calls and at which step, or None when they are sound."""
     declared = set(trajectory.declared_tools)
+    if declared and (unknown := _unknown_tool_step(trajectory, declared)) is not None:
+        return "undeclared_tool", unknown
     unanswered: dict[str, str] = {}
     answered_names: set[str] = set()
     called_at: dict[str, int] = {}
     for step in trajectory.steps:
         for call in step.tool_calls:
-            if declared and call.name not in declared:
-                return "undeclared_tool", step.idx
             if not call.id or call.id in unanswered:
                 return "missing_or_repeated_call_id", step.idx
             unanswered[call.id] = call.name
