@@ -116,6 +116,7 @@ def ingest_traces(
     signals: Counter[str] = Counter()
     findings: Counter[str] = Counter()
     with_findings = without_tools = unsupported_blocks = unlabelled_with_reward = 0
+    env_error_carried_on = 0
     problems: list[str] = []
     labels_found = 0
     fields_seen: dict[str, Any] = {}
@@ -156,6 +157,9 @@ def ingest_traces(
                 verdicts[row["verdict"]] += 1
                 unlabelled_with_reward += (
                     row["verdict"] == "PENDING" and "source_reward" in trajectory.extra
+                )
+                env_error_carried_on += (
+                    row["has_env_error"] and not row["last_result_is_env_error"]
                 )
                 findings.update(found)
                 with_findings += bool(found)
@@ -204,6 +208,7 @@ def ingest_traces(
         "scope_note": "Pattern-based scrubbing is best effort; review data before sharing it.",
     }
     if skip:
+        report["env_error_carried_on"] = env_error_carried_on
         report["skipped_records"] = {"count": len(problems), "examples": problems[:20]}
         report["unlabelled_with_reward"] = unlabelled_with_reward
         report["configuration"].update(

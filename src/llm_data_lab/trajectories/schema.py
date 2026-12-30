@@ -59,6 +59,7 @@ class TrajectorySignals(_Model):
     has_env_error: bool = False
     has_secret_leak: bool = False
     has_recovery: bool = False
+    last_result_is_env_error: bool = False
     turn_count: int = 0
     action_skeleton_hash: str = ""
 
@@ -217,6 +218,12 @@ def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
     return has_env_error, not unresolved if has_env_error else later_success
 
 
+def _last_result_is_env_error(steps: list[Step]) -> bool:
+    """Whether the last tool result is an environment error, even if the agent then replied."""
+    last = next((step for step in reversed(steps) if step.role == "tool"), None)
+    return last is not None and _reports_env_error(last.content or "")
+
+
 def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
     """Derive signals from the steps, keeping the scrubber's secret-leak flag."""
     has_env_error, has_recovery = _errors(trajectory)
@@ -226,6 +233,7 @@ def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
         has_env_error=has_env_error,
         has_secret_leak=trajectory.signals.has_secret_leak,
         has_recovery=has_recovery,
+        last_result_is_env_error=_last_result_is_env_error(trajectory.steps),
         turn_count=sum(step.role != "system" for step in trajectory.steps),
         action_skeleton_hash=compute_action_skeleton_hash(
             trajectory.task_hash, trajectory.steps

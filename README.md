@@ -1,12 +1,12 @@
 # LLM Data Lab
 
-**Turn raw AI-agent logs into clean SFT and DPO training files.**
+**Convert raw AI-agent logs into SFT and DPO training files, and check them on the way.**
 
 [![Tests](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-LLM Data Lab reads the conversations your agent already logs, removes secrets, broken runs, and duplicates, and writes files you can train on. It also cleans, splits, and checks plain-text JSONL corpora. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
+LLM Data Lab reads the conversations your agent already logs, in several common formats, and writes files you can train on. Along the way it redacts secrets and leaves out broken runs and duplicates. It does not judge which good run is better. It also cleans, splits, and checks plain-text JSONL corpora. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
 
 The project grew from data curation work in [KannadaSLM](https://github.com/Imkumar80/KannadaSLM). Language-specific rules are configurable and are not applied as universal defaults.
 

@@ -154,8 +154,8 @@ def _task_ids(trajectory: Trajectory) -> dict[str, Any]:
 
 
 def _same_task(first: Trajectory, second: Trajectory) -> bool:
-    ids, others = _task_ids(first), _task_ids(second)
-    return all(others.get(name, value) == value for name, value in ids.items())
+    """Whether both sides have the same task ids; one that only one side has proves nothing."""
+    return _task_ids(first) == _task_ids(second)
 
 
 def build_dpo_rows(trajectories: list[Trajectory]) -> tuple[list[dict[str, Any]], Counter[str]]:

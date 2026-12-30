@@ -49,6 +49,7 @@ class TrajectorySignals(BaseModel):
     has_env_error: bool = False
     has_secret_leak: bool = False
     has_recovery: bool = False
+    last_result_is_env_error: bool = False
     turn_count: int = 0  # number of non-system steps
     action_skeleton_hash: str = ""
 
@@ -89,11 +90,12 @@ Structural dedup also skips trajectories whose task is ambiguous: an empty `task
 - `tool_compliant`: every call uses a declared tool and is answered by a later observation with the same id, and every observation answers a call. When the source declares no tools, the name check is skipped.
 - `has_env_error`: a tool observation matches an HTTP 429/5xx, CAPTCHA, or timeout pattern.
 - `has_recovery`: with environment errors, every one of them is followed by a success of the same tool with the same arguments. Without any, a failed tool observation is followed by a later successful one.
+- `last_result_is_env_error`: the last tool observation of the run is an environment error, even if the agent replies after it. An error counts only when it starts within the first 200 characters of an observation.
 - `has_secret_leak`: set only by the scrubber's `quarantine` mode.
 - `turn_count`: number of non-system steps.
 
 ## 4. Parquet Storage Schema
-Store `steps`, `declared_tools`, `rejection_reasons`, and `extra` as JSON-encoded UTF-8 strings (or Arrow struct/list columns) alongside top-level scalar columns (`trajectory_id`, `source`, `task_hash`, `verdict`, `reward`, `schema_valid`, `tool_compliant`, `has_env_error`, `has_secret_leak`, `has_recovery`, `turn_count`, `action_skeleton_hash`) so DuckDB can filter scalar columns in sub-millisecond scans without deserializing full trajectories.
+Store `steps`, `declared_tools`, `rejection_reasons`, and `extra` as JSON-encoded UTF-8 strings (or Arrow struct/list columns) alongside top-level scalar columns (`trajectory_id`, `source`, `task_hash`, `verdict`, `reward`, `schema_valid`, `tool_compliant`, `has_env_error`, `has_secret_leak`, `has_recovery`, `last_result_is_env_error`, `turn_count`, `action_skeleton_hash`) so DuckDB can filter scalar columns in sub-millisecond scans without deserializing full trajectories.
 
 ## 5. Training Export Contracts
 - **TRL SFT (`sft_trl`):**

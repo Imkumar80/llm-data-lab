@@ -352,9 +352,84 @@ def test_pairs_need_the_same_task_id(tmp_path, monkeypatch, capsys):
 
 
 @needs_cel
+@pytest.mark.parametrize(
+    ("meta", "pairs"), [({"task_name": "shop", "task_id": "1"}, 1), ({"task_name": "shop"}, 0)]
+)
+def test_a_task_id_on_one_side_only_blocks_the_pair(tmp_path, monkeypatch, capsys, meta, pairs):
+    def run(text, ok, meta):
+        messages = [say("user", "I need help with my order"), say("assistant", text)]
+        return {"messages": messages, "ok": ok, "meta": meta}
+
+    good = run("a", True, {"task_name": "shop", "task_id": "1"})
+    source = write(tmp_path / "logs.jsonl", good, run("b", False, meta))
+    _, _, report = prepare(monkeypatch, capsys, source, tmp_path / "out", "--label-field", "ok")
+    outputs = report["outputs"].values()
+    assert sum(o["rows"] for o in outputs if o["format"] == "dpo_pairs") == pairs
+
+
+@needs_cel
 def test_prepare_reads_a_job_folder(tmp_path, monkeypatch, capsys):
     trial(tmp_path / "job", "a__1", reward(1))
     trial(tmp_path / "job", "a__2", reward(0))
     code, text, report = prepare(monkeypatch, capsys, tmp_path / "job", tmp_path / "out")
     assert code == 0 and "1 passed, 1 failed, 0 without a label" in text
     assert report["outputs"]["dpo_pairs.train.parquet"]["rows"] == 1
+
+
+@pytest.mark.parametrize(
+    ("messages", "hit", "last"),
+    [
+        ([call("a"), answer("a", "HTTP 503")], True, True),
+        ([call("a"), answer("a", "HTTP 503"), say("assistant", "The service is down")], True, True),
+        ([call("a"), answer("a", "HTTP 503"), call("b", "other"), answer("b")], True, False),
+        ([call("a"), answer("a"), call("b"), answer("b", "Error: bad input")], False, False),
+        ([say("assistant", "HTTP 503")], False, False),
+    ],
+)
+def test_last_result_is_env_error(tmp_path, messages, hit, last):
+    signals = one(tmp_path, {"messages": [say("user", "Hi"), *messages]}).signals
+    assert (signals.has_env_error, signals.last_result_is_env_error) == (hit, last)
+
+
+@needs_cel
+def test_only_runs_that_stopped_at_a_server_error_are_infra(tmp_path, monkeypatch, capsys):
+    def run(name, *messages):
+        messages = [say("user", name), call("a"), answer("a", "HTTP 503"), *messages]
+        return {"messages": [*messages, say("assistant", "Bye")], "verdict": "pass"}
+
+    source = write(tmp_path / "logs.jsonl", run("x"), run("y", call("b", "other"), answer("b")))
+    _, text, report = prepare(monkeypatch, capsys, source, tmp_path / "out")
+    assert report["verdicts"]["after_rules"] == {"GENUINE_PASS": 1, "INFRA": 1}
+    assert "1 whose last tool result is a timeout or server error" in text
+    assert "1 conversation hit a timeout or server error earlier but carried on" in text
+
+
+def test_a_catalog_without_the_newer_signal_can_be_read(tmp_path):
+    row = {"messages": [say("user", "Hi"), call("a"), answer("a", "HTTP 503")]}
+    expected = one(tmp_path, row)
+    path = tmp_path / "c.parquet"
+    table = pq.read_table(path)
+    pq.write_table(table.drop_columns(["last_result_is_env_error"]), path)
+    assert list(read_catalog(path)) == [expected]
+    assert expected.signals.last_result_is_env_error
+
+
+def test_tool_results_logged_as_user_messages(tmp_path):
+    def result(*replies, calls=("a", "b")):
+        messages = [say("user", "Hi")]
+        for call_id, reply in zip(calls, replies):
+            messages += [call(call_id), say("user", reply)]
+        return one(tmp_path, {"messages": [*messages, say("assistant", "Done")]})
+
+    fixed = result('{"found": 1}', "Order closed")
+    assert [(s.role, s.tool_call_id) for s in fixed.steps if s.idx in (2, 4)] == [
+        ("tool", "a"), ("tool", "b")
+    ]
+    assert fixed.signals.tool_compliant and fixed.steps[0].role == "user"
+    # Nothing here shows that these are results, so a person may have written them.
+    unsure = result("Any news?", "Hello?")
+    assert not unsure.signals.tool_compliant
+    assert {s.role for s in unsure.steps} == {"user", "assistant"}
+    # Real tool messages elsewhere mean that the user messages are the user's.
+    mixed = [say("user", "Hi"), call("a"), answer("a"), call("b"), say("user", '{"x": 1}')]
+    assert not one(tmp_path, {"messages": mixed}).signals.tool_compliant

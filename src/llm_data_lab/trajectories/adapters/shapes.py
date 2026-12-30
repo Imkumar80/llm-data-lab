@@ -108,6 +108,36 @@ def _link_calls(messages: list[dict[str, Any]]) -> None:
                 answer["tool_call_id"] = call["id"]
 
 
+def _results_sent_as_user(messages: list[dict[str, Any]]) -> None:
+    """Correct tool results that were logged under the user role.
+
+    This applies only when the record has no tool messages, every call is directly followed
+    by one user message for each call, and at least one of those is a JSON object or list. A
+    person's reply to an unanswered call must never be taken for a tool result.
+    """
+    if any(message.get("role") == "tool" for message in messages):
+        return
+    pairs: list[tuple[Any, dict[str, Any]]] = []
+    for index, message in enumerate(messages):
+        calls = message.get("tool_calls")
+        if not calls:
+            continue
+        if not isinstance(calls, list):
+            return
+        following = messages[index + 1 : index + 1 + len(calls)]
+        if not following and index == len(messages) - 1:
+            break  # The run ends with this call.
+        if len(following) != len(calls) or any(m.get("role") != "user" for m in following):
+            return
+        pairs += zip(calls, following)
+    if not any(isinstance(parse_json_text(m.get("content")), (dict, list)) for _, m in pairs):
+        return
+    for call, message in pairs:
+        message["role"] = "tool"
+        if isinstance(call, dict) and call.get("id"):
+            message["tool_call_id"] = call["id"]
+
+
 def _message(message: Any, sharegpt: bool) -> Any:
     message = parse_json_text(message)
     if not isinstance(message, dict):
@@ -172,6 +202,7 @@ def normalize(row: dict[str, Any]) -> dict[str, Any]:
                 continue
         converted.append(message)
     if all(isinstance(message, dict) for message in converted):
+        _results_sent_as_user(converted)
         _link_calls(converted)
     row["messages"] = converted
     return row

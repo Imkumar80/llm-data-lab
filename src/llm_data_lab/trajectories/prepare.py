@@ -60,7 +60,7 @@ def summarize(report: dict[str, Any], output_dir: str | Path) -> str:
     if skipped["count"]:
         left_out.append(f"{_count(skipped['count'], 'unreadable record')}")
     for verdict, reason in (
-        ("INFRA", "stopped by a timeout or server error"),
+        ("INFRA", "whose last tool result is a timeout or server error"),
         ("VOID", "with broken or undeclared tool calls"),
         ("STALE", "marked stale"),
     ):
@@ -73,6 +73,10 @@ def summarize(report: dict[str, Any], output_dir: str | Path) -> str:
     if left_out:
         lines += ["", "Left out:", *(f"  {item}" for item in left_out)]
     lines += [f"    {message}" for message in skipped["examples"][:5]]
+    carried_on = source["env_error_carried_on"]
+    if carried_on:
+        lines += ["", f"{_count(carried_on, 'conversation')} hit a timeout or server error earlier "
+                  "but carried on. That alone does not leave them out."]
     found = source["scrubbing"]["findings_by_type"]
     if found and source["scrubbing"]["mode"] == "redact":
         lines += ["", "Redacted: " + ", ".join(f"{n} {kind}" for kind, n in found.items())
