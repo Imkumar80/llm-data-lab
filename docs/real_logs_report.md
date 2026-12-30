@@ -19,7 +19,7 @@ Before the changes, **none of the eight produced a training row**. Seven had no 
 
 `--unlabelled pass` treats every record as a good example. It was used only where the data has no success field, so those row counts say nothing about quality.
 
-Time and memory: seven sources took 1 to 23 seconds. OpenHands took 31 seconds for 57 MB. Memory peaked at 1.0 GB for a 75 MB file, because the whole catalog is held in memory. A multi-gigabyte log would not fit on most computers.
+Time and memory: seven sources took 1 to 23 seconds. OpenHands took 31 seconds for 57 MB. Memory peaked at 1.0 GB for a 75 MB file, because the whole catalog is held in memory. A multi-gigabyte log would not fit on most computers. (Later versions no longer do this; see the [5 GB benchmark](large_log_benchmark.md).)
 
 ## 2. Wrong decisions found
 

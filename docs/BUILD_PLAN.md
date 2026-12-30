@@ -136,6 +136,8 @@ This runs before the Studio UI so the central claim is tested before investing i
 ---
 
 ## Phase 4 (Week 4): Local Trajectory Studio (`llm-data-lab studio`)
+> **Superseded** by [ADR 0005](adr/0005-studio-on-the-standard-library.md).
+
 **Objective:** Ship a single-command, Jellykit-inspired visual workspace backed by DuckDB + FastAPI + bundled React SPA.
 
 ### Deliverables

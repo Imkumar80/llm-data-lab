@@ -36,6 +36,18 @@ Include `tools` with your tool definitions if the agent calls any. ShareGPT `con
 
 **No `verdict`?** Use `--label-field resolved` if a field named `resolved` holds true or false, or pass or fail; `--pass-reward 1` if your logs have a `reward`; or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. See [how it did on eight public log sources](docs/real_logs_report.md). To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
 
+### Or use it in the browser
+
+```bash
+llm-data-lab studio
+```
+
+Open the address it prints, choose a log file, and say which field marks a good run. The studio then shows where every record went and why, lets you read each run and compare DPO pairs, and gives you the training files to download. It runs only on your computer and works offline, except for fetching a tokenizer you ask for. Your log is copied to a private temporary folder, which is deleted when you stop the studio. For large logs, put that folder on a big disk with `--work-dir`. A [5 GB log](docs/large_log_benchmark.md) took 8.4 minutes from upload to results and 3.2 GB of memory on a 32-thread computer.
+
+The **Tokens** page counts the exported files with your model's own tokenizer: how many tokens are trained on, how long the conversations are, and how many would be cut off at the limit you choose. Pick a major model, type any model name from Hugging Face, or choose your own `tokenizer.json`. If the tokenizer is not on your computer yet, that one file is downloaded from Hugging Face; nothing about your log is sent. Chat template markers are not counted.
+
+![The studio's overview of a made-up example: 7 of 17 records were exported for SFT, and the rest are shown with the reason they were left out](docs/assets/studio/overview.png)
+
 ## What it does
 
 ```mermaid

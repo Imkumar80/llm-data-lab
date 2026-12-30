@@ -21,6 +21,7 @@ trajectories = [
   "pyarrow>=16.0",
   "pydantic>=2.7",
   "pyyaml>=6.0",
+  "tokenizers>=0.19",
 ]
 training = [
   "accelerate>=1.0,<2",
@@ -43,6 +44,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "llm_data_lab.trajectories" = ["*.yaml"]
+"llm_data_lab.studio" = ["example.jsonl", "static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

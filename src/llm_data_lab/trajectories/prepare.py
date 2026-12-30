@@ -8,6 +8,7 @@ from typing import Any
 
 from llm_data_lab.trajectories.curate import curate_catalog
 from llm_data_lab.trajectories.ingest import ingest_traces
+from llm_data_lab.trajectories.parallel import choose_workers
 
 DEFAULT_CONFIG = Path(__file__).with_name("default_curate.yaml")
 
@@ -22,6 +23,7 @@ def prepare_traces(
     pass_reward: float | None = None,
     unlabelled: str = "skip",
     label_field: str | None = None,
+    workers: int | None = None,
 ) -> dict[str, Any]:
     """Ingest and curate logs, skipping unusable records, and return the audit report."""
     with tempfile.TemporaryDirectory(prefix="llm-data-lab-") as folder:
@@ -29,10 +31,12 @@ def prepare_traces(
         source = ingest_traces(
             input_path, catalog, adapter=adapter, scrub=scrub, on_error="skip",
             pass_reward=pass_reward, unlabelled=unlabelled, label_field=label_field,
+            workers=workers,
         )
         del source["output"]  # The intermediate catalog is not kept.
         return curate_catalog(
-            catalog, config_path or DEFAULT_CONFIG, output_dir, source_report=source
+            catalog, config_path or DEFAULT_CONFIG, output_dir, source_report=source,
+            workers=choose_workers(workers, input_path),
         )
 
 

@@ -7,6 +7,9 @@ import math
 import os
 import tempfile
 from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ from llm_data_lab.trajectories.catalog import (
     CatalogWriter,
     trajectory_to_row,
 )
+from llm_data_lab.trajectories.parallel import choose_workers, ordered_map
 from llm_data_lab.trajectories.schema import Trajectory, Verdict, finalize_trajectory
 from llm_data_lab.trajectories.scrubber import scrub_trajectory
 
@@ -78,6 +82,79 @@ def _apply_label(
     return trajectory.model_copy(update={"verdict": verdict, "reward": reward, "extra": extra})
 
 
+@dataclass(frozen=True)
+class _Settings:
+    adapter: str
+    scrub: str
+    pass_reward: float | None
+    unlabelled: str
+    label_field: str | None
+
+
+@dataclass
+class _Outcome:
+    """What a worker made of one record. Exactly one of ``row`` and ``error`` is set."""
+
+    record_number: int
+    trajectory_id: str | None = None
+    row: dict[str, Any] | None = None
+    error: Exception | None = None
+    findings: Counter[str] = field(default_factory=Counter)
+    labelled: bool = False
+    has_tools: bool = False
+    has_source_reward: bool = False
+    unsupported_blocks: int = 0
+    field_names: tuple[str, ...] = ()
+
+
+def _process(settings: _Settings, records: list[tuple[int, str, Any]]) -> list[_Outcome]:
+    """Convert, label, and scrub a batch of records."""
+    return [_process_one(settings, *record) for record in records]
+
+
+def _process_one(settings: _Settings, record_number: int, place: str, record: Any) -> _Outcome:
+    outcome = _Outcome(record_number)
+    try:
+        trajectory = get_adapter(settings.adapter).convert(record_number, place, record)
+    except (TypeError, ValueError) as exc:
+        outcome.error = type(exc)(str(exc))
+        return outcome
+    outcome.trajectory_id = trajectory.trajectory_id
+    try:
+        label = None
+        if settings.label_field is not None:
+            label = _find_field(trajectory.extra, settings.label_field)
+            outcome.field_names = tuple(trajectory.extra)
+        trajectory = _apply_label(trajectory, settings.pass_reward, settings.unlabelled, label)
+        outcome.labelled = label is not None
+        trajectory, outcome.findings = scrub_trajectory(trajectory, settings.scrub)
+        outcome.row = trajectory_to_row(finalize_trajectory(trajectory))
+    except Exception as exc:
+        # Drop the original error: its message could quote the record.
+        reason = exc if isinstance(exc, LabelError) else type(exc).__name__
+        outcome.error = ValueError(f"Record {record_number}: could not be processed ({reason})")
+        return outcome
+    outcome.has_tools = bool(trajectory.declared_tools)
+    outcome.has_source_reward = "source_reward" in trajectory.extra
+    outcome.unsupported_blocks = trajectory.extra.get("unsupported_content_blocks", 0)
+    return outcome
+
+
+def _batches(
+    records: Iterable[tuple[int, str, Any]], max_records: int = 200, max_bytes: int = 4_000_000
+) -> Iterator[list[tuple[int, str, Any]]]:
+    batch: list[tuple[int, str, Any]] = []
+    size = 0
+    for item in records:
+        batch.append(item)
+        size += len(item[2]) if isinstance(item[2], bytes) else 0
+        if len(batch) >= max_records or size >= max_bytes:
+            yield batch
+            batch, size = [], 0
+    if batch:
+        yield batch
+
+
 def ingest_traces(
     input_path: str | Path,
     output_path: str | Path,
@@ -88,6 +165,9 @@ def ingest_traces(
     pass_reward: float | None = None,
     unlabelled: str = "skip",
     label_field: str | None = None,
+    workers: int | None = 1,
+    on_progress: Callable[[int, int], None] | None = None,
+    on_record: Callable[[int, str | None, str | None], None] | None = None,
 ) -> dict[str, Any]:
     """Convert traces to a Parquet catalog and return an aggregate report.
 
@@ -98,6 +178,10 @@ def ingest_traces(
     without a verdict pass when their reward is at least ``pass_reward`` and fail otherwise;
     ``unlabelled="pass"`` passes those that are still without one. ``label_field`` names a
     source field holding true or false, or pass or fail, which is used before the reward.
+
+    ``workers`` processes share the work when ``on_error`` is "skip"; None picks a number.
+    ``on_progress`` receives the records and the approximate characters of text done so far.
+    ``on_record`` receives each record's number, id, and the reason if it was left out.
     """
     if on_error not in ("raise", "skip"):
         raise ValueError("on_error must be 'raise' or 'skip'")
@@ -120,7 +204,17 @@ def ingest_traces(
     problems: list[str] = []
     labels_found = 0
     fields_seen: dict[str, Any] = {}
-    skip = problems.append if on_error == "skip" else None
+    characters = 0
+
+    def skip_record(message: str, record_number: int | None = None) -> None:
+        problems.append(message)
+        if on_record:
+            on_record(record_number or 0, None, message)
+
+    skip = skip_record if on_error == "skip" else None
+    skip_unread = (lambda message: skip_record(message)) if skip else None
+    # In strict mode, reading ahead could report a later error first.
+    processes = choose_workers(workers, source) if skip else 1
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -128,47 +222,41 @@ def ingest_traces(
     temporary = Path(temporary_name)
     try:
         with CatalogWriter(temporary) as writer:
-            for record_number, trajectory in reader.iter_trajectories(source, skip):
-                if trajectory.trajectory_id in seen_ids:
-                    message = f"Record {record_number}: duplicate trajectory_id"
-                    if skip:
-                        skip(message)
-                        continue
-                    raise ValueError(message)
-                message = f"Record {record_number}: could not be processed"
-                try:
-                    label = None
-                    if label_field is not None:
-                        label = _find_field(trajectory.extra, label_field)
-                        fields_seen.update(trajectory.extra)
-                    trajectory = _apply_label(trajectory, pass_reward, unlabelled, label)
-                    labels_found += label is not None
-                    trajectory, found = scrub_trajectory(trajectory, scrub)
-                    row = trajectory_to_row(finalize_trajectory(trajectory))
-                except Exception as exc:
-                    # Drop the original error: its message could quote the record.
-                    message += f" ({exc if isinstance(exc, LabelError) else type(exc).__name__})"
-                    if skip:
-                        skip(message)
-                        continue
-                    raise ValueError(message) from None
-                seen_ids.add(trajectory.trajectory_id)
+            settings = _Settings(adapter, scrub, pass_reward, unlabelled, label_field)
+            batches = _batches(reader.iter_records(source, skip_unread))
+            done = ordered_map(partial(_process, settings), batches, processes)
+            for outcome in (item for batch in done for item in batch):
+                error = outcome.error
+                if outcome.trajectory_id is not None and outcome.trajectory_id in seen_ids:
+                    error = ValueError(f"Record {outcome.record_number}: duplicate trajectory_id")
+                fields_seen.update(dict.fromkeys(outcome.field_names))
+                if error is not None:
+                    if skip is None:
+                        raise error
+                    skip(str(error), outcome.record_number)
+                    continue
+                row = outcome.row
+                seen_ids.add(outcome.trajectory_id)
                 writer.write_row(row)
+                if on_record:
+                    on_record(outcome.record_number, outcome.trajectory_id, None)
+                labels_found += outcome.labelled
                 verdicts[row["verdict"]] += 1
-                unlabelled_with_reward += (
-                    row["verdict"] == "PENDING" and "source_reward" in trajectory.extra
-                )
+                unlabelled_with_reward += row["verdict"] == "PENDING" and outcome.has_source_reward
                 env_error_carried_on += (
                     row["has_env_error"] and not row["last_result_is_env_error"]
                 )
-                findings.update(found)
-                with_findings += bool(found)
-                without_tools += not trajectory.declared_tools
-                unsupported_blocks += trajectory.extra.get("unsupported_content_blocks", 0)
+                findings.update(outcome.findings)
+                with_findings += bool(outcome.findings)
+                without_tools += not outcome.has_tools
+                unsupported_blocks += outcome.unsupported_blocks
                 signals["schema_invalid"] += not row["schema_valid"]
                 signals["tool_noncompliant"] += not row["tool_compliant"]
                 for name in ("has_env_error", "has_secret_leak", "has_recovery"):
                     signals[name] += row[name]
+                characters += len(row["steps"])
+                if on_progress:
+                    on_progress(len(seen_ids) + len(problems), characters)
         if problems and not seen_ids:
             raise ValueError(f"no usable records in {source}. {problems[0]}")
         if label_field is not None and seen_ids and not labels_found:

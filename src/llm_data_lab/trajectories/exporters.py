@@ -9,9 +9,19 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from blake3 import blake3
 
-from llm_data_lab.pipeline import read_jsonl, write_jsonl
-from llm_data_lab.trajectories.dedup import exact_steps_hash, has_ambiguous_task
+from llm_data_lab.pipeline import read_jsonl
+from llm_data_lab.trajectories.plan import (
+    Entry,
+    count_reasons,
+    divide,
+    exact_steps_hash,
+    has_ambiguous_task,
+    plan_pairs,
+    plan_sft,
+    task_ids,
+)
 from llm_data_lab.trajectories.schema import Step, Trajectory, Verdict, canonical_json
 
 # Tool arguments and tool definitions have no fixed shape, so Parquet stores them
@@ -68,12 +78,12 @@ SCHEMAS = {
 }
 
 
-def _message(step: Step) -> dict[str, Any]:
-    message: dict[str, Any] = {"role": step.role, "content": step.content}
+def message(step: Step) -> dict[str, Any]:
+    result: dict[str, Any] = {"role": step.role, "content": step.content}
     if step.thinking is not None:
-        message["reasoning_content"] = step.thinking
+        result["reasoning_content"] = step.thinking
     if step.tool_calls:
-        message["tool_calls"] = [
+        result["tool_calls"] = [
             {
                 "id": call.id,
                 "type": "function",
@@ -87,11 +97,11 @@ def _message(step: Step) -> dict[str, Any]:
             for call in step.tool_calls
         ]
     if step.tool_call_id is not None:
-        message["tool_call_id"] = step.tool_call_id
-    return message
+        result["tool_call_id"] = step.tool_call_id
+    return result
 
 
-def _tools(trajectory: Trajectory) -> str | None:
+def tool_definitions(trajectory: Trajectory) -> str | None:
     """Return tool definitions as JSON, which TRL accepts for the ``tools`` column.
 
     Tool names without definitions are not exported: a schema cannot be invented.
@@ -108,157 +118,140 @@ def _tools(trajectory: Trajectory) -> str | None:
 
 
 def _with_tools(row: dict[str, Any], trajectory: Trajectory) -> dict[str, Any]:
-    tools = _tools(trajectory)
+    tools = tool_definitions(trajectory)
     return row if tools is None else {**row, "tools": tools}
+
+
+def describe(trajectory: Trajectory) -> Entry:
+    """Summarize a trajectory for ``plan_sft`` and ``plan_pairs``."""
+    entry = Entry(
+        trajectory_id=trajectory.trajectory_id,
+        verdict=trajectory.verdict,
+        task_hash=trajectory.task_hash,
+        reward=trajectory.reward,
+        turn_count=trajectory.signals.turn_count,
+        ambiguous_task=has_ambiguous_task(trajectory),
+        has_trainable_step=any(s.role == "assistant" and s.loss_mask for s in trajectory.steps),
+    )
+    if trajectory.verdict in (Verdict.GENUINE_PASS, Verdict.GENUINE_FAIL):
+        prompt, completion = divide(trajectory)
+        context = [
+            [message(step) for step in prompt], tool_definitions(trajectory),
+            trajectory.declared_tools,
+        ]
+        entry.context = blake3(canonical_json(context).encode("utf-8")).hexdigest()
+        entry.task_ids = task_ids(trajectory)
+        entry.completion = exact_steps_hash(completion) if completion else ""
+    return entry
+
+
+def sft_row(trajectory: Trajectory) -> dict[str, Any]:
+    row = {
+        "trajectory_id": trajectory.trajectory_id,
+        "task_hash": trajectory.task_hash,
+        "messages": [message(step) for step in trajectory.steps],
+        "loss_masks": [step.loss_mask for step in trajectory.steps],
+    }
+    return _with_tools(row, trajectory)
+
+
+def dpo_row(chosen: Trajectory, rejected: Trajectory) -> dict[str, Any]:
+    prompt, rejected_steps = divide(rejected)
+    chosen_steps = divide(chosen)[1]
+    row = {
+        "task_hash": rejected.task_hash,
+        "chosen_trajectory_id": chosen.trajectory_id,
+        "rejected_trajectory_id": rejected.trajectory_id,
+        "prompt": [message(step) for step in prompt],
+        "chosen": [message(step) for step in chosen_steps],
+        "rejected": [message(step) for step in rejected_steps],
+        "chosen_loss_masks": [step.loss_mask for step in chosen_steps],
+        "rejected_loss_masks": [step.loss_mask for step in rejected_steps],
+    }
+    return _with_tools(row, chosen)
 
 
 def build_sft_rows(trajectories: list[Trajectory]) -> tuple[list[dict[str, Any]], Counter[str]]:
     """Build one conversation per GENUINE_PASS trajectory; other verdicts are ignored."""
-    rows, skipped = [], Counter()
-    for trajectory in trajectories:
-        if trajectory.verdict is not Verdict.GENUINE_PASS:
-            continue
-        if not any(step.role == "assistant" and step.loss_mask for step in trajectory.steps):
-            skipped["no_trainable_steps"] += 1
-            continue
-        row = {
-            "trajectory_id": trajectory.trajectory_id,
-            "task_hash": trajectory.task_hash,
-            "messages": [_message(step) for step in trajectory.steps],
-            "loss_masks": [step.loss_mask for step in trajectory.steps],
-        }
-        rows.append(_with_tools(row, trajectory))
-    return rows, skipped
-
-
-def _divide(trajectory: Trajectory) -> tuple[list[Step], list[Step]]:
-    """Separate the prompt from everything starting at the first assistant step."""
-    for index, step in enumerate(trajectory.steps):
-        if step.role == "assistant":
-            return trajectory.steps[:index], trajectory.steps[index:]
-    return trajectory.steps, []
-
-
-TASK_ID_FIELDS = ("task_id", "instance_id", "task_name")
-
-
-def _task_ids(trajectory: Trajectory) -> dict[str, Any]:
-    """Collect the source's own task ids, from the record or an object directly inside it."""
-    nested = [value for value in trajectory.extra.values() if isinstance(value, dict)]
-    return {
-        name: source[name]
-        for source in (*nested, trajectory.extra)
-        for name in TASK_ID_FIELDS
-        if isinstance(source.get(name), (str, int))
-    }
-
-
-def _same_task(first: Trajectory, second: Trajectory) -> bool:
-    """Whether both sides have the same task ids; one that only one side has proves nothing."""
-    return _task_ids(first) == _task_ids(second)
+    chosen, reasons = plan_sft([describe(item) for item in trajectories])
+    return [sft_row(trajectories[index]) for index in chosen], count_reasons(reasons)
 
 
 def build_dpo_rows(trajectories: list[Trajectory]) -> tuple[list[dict[str, Any]], Counter[str]]:
-    """Pair every GENUINE_FAIL with the best GENUINE_PASS for the same prompt.
+    """Build a preference pair for every GENUINE_FAIL that ``plan_pairs`` can match.
 
-    The best pass has the highest reward, then the fewest turns, then comes first.
     Skip counts say why a failing trajectory has no pair.
     """
-    passes: dict[str, list[Trajectory]] = {}
-    failures = []
-    for trajectory in trajectories:
-        if trajectory.verdict is Verdict.GENUINE_PASS:
-            passes.setdefault(trajectory.task_hash, []).append(trajectory)
-        elif trajectory.verdict is Verdict.GENUINE_FAIL:
-            failures.append(trajectory)
-
-    def context(trajectory: Trajectory) -> str:
-        prompt, _ = _divide(trajectory)
-        return canonical_json(
-            [[_message(step) for step in prompt], _tools(trajectory), trajectory.declared_tools]
-        )
-
-    rows, skipped = [], Counter()
-    for rejected in failures:
-        prompt, rejected_steps = _divide(rejected)
-        candidates = passes.get(rejected.task_hash, [])
-        if not candidates:
-            skipped["no_passing_trajectory"] += 1
-            continue
-        if has_ambiguous_task(rejected):
-            skipped["ambiguous_task"] += 1
-            continue
-        # A shared task hash does not imply the same system prompt or tools.
-        candidates = [item for item in candidates if context(item) == context(rejected)]
-        if not candidates:
-            skipped["different_prompt_or_tools"] += 1
-            continue
-        # Different tasks can open with the same words, such as "I need help with my order".
-        candidates = [item for item in candidates if _same_task(item, rejected)]
-        if not candidates:
-            skipped["different_task_id"] += 1
-            continue
-        rejected_hash = exact_steps_hash(rejected_steps)
-        candidates = [
-            item
-            for item in candidates
-            if _divide(item)[1] and exact_steps_hash(_divide(item)[1]) != rejected_hash
-        ]
-        if not candidates or not rejected_steps:
-            skipped["empty_or_identical_completion"] += 1
-            continue
-        chosen = min(
-            candidates,
-            key=lambda item: (
-                float("inf") if item.reward is None else -item.reward,
-                item.signals.turn_count,
-            ),
-        )
-        chosen_steps = _divide(chosen)[1]
-        row = {
-            "task_hash": rejected.task_hash,
-            "chosen_trajectory_id": chosen.trajectory_id,
-            "rejected_trajectory_id": rejected.trajectory_id,
-            "prompt": [_message(step) for step in prompt],
-            "chosen": [_message(step) for step in chosen_steps],
-            "rejected": [_message(step) for step in rejected_steps],
-            "chosen_loss_masks": [step.loss_mask for step in chosen_steps],
-            "rejected_loss_masks": [step.loss_mask for step in rejected_steps],
-        }
-        rows.append(_with_tools(row, chosen))
-    return rows, skipped
+    pairs, reasons = plan_pairs([describe(item) for item in trajectories])
+    rows = [dpo_row(trajectories[chosen], trajectories[rejected]) for chosen, rejected in pairs]
+    return rows, count_reasons(reasons)
 
 
-BUILDERS = {"sft_trl": build_sft_rows, "dpo_pairs": build_dpo_rows}
-
-
-def _parquet_message(message: dict[str, Any]) -> dict[str, Any]:
-    if "tool_calls" not in message:
-        return message
+def _parquet_message(item: dict[str, Any]) -> dict[str, Any]:
+    if "tool_calls" not in item:
+        return item
     calls = []
-    for call in message["tool_calls"]:
+    for call in item["tool_calls"]:
         arguments = call["function"]["arguments"]
         if not isinstance(arguments, str):
             arguments = json.dumps(arguments, ensure_ascii=False)
         calls.append({**call, "function": {**call["function"], "arguments": arguments}})
-    return {**message, "tool_calls": calls}
+    return {**item, "tool_calls": calls}
+
+
+class RowWriter:
+    """Writes export rows in batches as Parquet or JSONL, chosen by the file suffix."""
+
+    def __init__(self, path: Path, export_format: str, *, batch_chars: int = 16_000_000) -> None:
+        self.rows = 0
+        self._schema = SCHEMAS[export_format]
+        self._batch_chars = batch_chars
+        self._chars = 0
+        self._waiting: list[dict[str, Any]] = []
+        self._parquet = None if path.suffix == ".jsonl" else pq.ParquetWriter(path, self._schema)
+        self._lines = None if self._parquet else path.open("w", encoding="utf-8", newline="\n")
+
+    def __enter__(self) -> RowWriter:
+        return self
+
+    def __exit__(self, exc_type: object, *_: object) -> None:
+        try:
+            if exc_type is None:
+                self._flush()
+        finally:
+            (self._parquet or self._lines).close()
+
+    def write(self, row: dict[str, Any]) -> None:
+        self.rows += 1
+        if self._lines:
+            self._lines.write(json.dumps(row, ensure_ascii=False) + "\n")
+            return
+        encoded = {}
+        for name, value in row.items():
+            if name in {"messages", "prompt", "chosen", "rejected"}:
+                value = [_parquet_message(item) for item in value]
+                self._chars += sum(
+                    len(item.get("content") or "")
+                    + sum(len(c["function"]["arguments"]) for c in item.get("tool_calls", ()))
+                    for item in value
+                )
+            encoded[name] = value
+        self._waiting.append(encoded)
+        if self._chars >= self._batch_chars:
+            self._flush()
+
+    def _flush(self) -> None:
+        if self._parquet and self._waiting:
+            table = pa.Table.from_pylist(self._waiting, schema=self._schema)
+            self._parquet.write_table(table)
+        self._waiting, self._chars = [], 0
 
 
 def write_rows(path: Path, export_format: str, rows: list[dict[str, Any]]) -> None:
     """Write rows as Parquet or JSONL, chosen by the file suffix."""
-    if path.suffix == ".jsonl":
-        write_jsonl(path, iter(rows))
-        return
-    encoded = [
-        {
-            name: [_parquet_message(message) for message in value]
-            if name in {"messages", "prompt", "chosen", "rejected"}
-            else value
-            for name, value in row.items()
-        }
-        for row in rows
-    ]
-    pq.write_table(pa.Table.from_pylist(encoded, schema=SCHEMAS[export_format]), path)
+    with RowWriter(path, export_format) as writer:
+        for row in rows:
+            writer.write(row)
 
 
 def read_columns(path: Path, columns: list[str]) -> list[dict[str, Any]]:
