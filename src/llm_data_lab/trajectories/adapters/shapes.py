@@ -33,6 +33,13 @@ def parse_json_text(value: Any) -> Any:
     return value
 
 
+def _parse_optional(value: Any) -> Any:
+    """Like ``parse_json_text``, but the text ``null`` means the field was not given."""
+    if isinstance(value, str) and value.strip() == "null":
+        return None
+    return parse_json_text(value)
+
+
 def _tagged_calls(message: dict[str, Any]) -> None:
     """Turn ``<tool_call>`` blocks into tool calls, keeping the text around them."""
     text = message["content"]
@@ -156,7 +163,7 @@ def _message(message: Any, sharegpt: bool) -> Any:
                 message["content"] = message.pop(name)
                 break
     if "tool_calls" in message:
-        message["tool_calls"] = parse_json_text(message["tool_calls"])
+        message["tool_calls"] = _parse_optional(message["tool_calls"])
     call = parse_json_text(message.get("function_call"))
     if isinstance(call, dict) and not message.get("tool_calls"):
         message["tool_calls"] = [{"type": "function", "function": call}]
@@ -175,7 +182,7 @@ def normalize(row: dict[str, Any]) -> dict[str, Any]:
     """
     row = dict(row)
     if "tools" in row:
-        tools = parse_json_text(row["tools"])
+        tools = _parse_optional(row["tools"])
         row["tools"] = [parse_json_text(t) for t in tools] if isinstance(tools, list) else tools
     if "messages" in row:
         field = "messages"

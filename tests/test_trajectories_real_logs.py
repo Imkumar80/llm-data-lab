@@ -93,6 +93,62 @@ def test_json_text_is_decoded_at_every_level(tmp_path):
     assert plain.steps[-1].content == "[1, 2]"  # Message text is never decoded.
 
 
+@pytest.mark.parametrize("text", ["null", " null", "null\n", " \t null \r\n"])
+def test_the_text_null_means_no_tools_or_calls(tmp_path, text):
+    messages = [say("user", "Hi"), say("assistant", "Hello")]
+    missing = one(tmp_path, {"messages": messages})
+    for tools in (None, text):
+        result = one(tmp_path, {"messages": messages, "tools": tools})
+        assert result.steps == missing.steps and result.declared_tools == []
+        assert result.extra["tools"] is None
+    for calls in (None, text):
+        result = one(tmp_path, {"messages": [messages[0], {**messages[1], "tool_calls": calls}]})
+        assert result.steps == missing.steps and result.extra == missing.extra
+
+
+def test_the_text_null_does_not_hide_real_calls(tmp_path):
+    """A null on one message must not stop the calls of another from being linked."""
+    result = one(tmp_path, {"tools": "null", "messages": [
+        say("user", "Hi"),
+        say("assistant", "One moment", tool_calls="null"),
+        say("assistant", "", tool_calls=[{"function": {"name": "look", "arguments": "{}"}}]),
+        say("tool", "ok"),
+    ]})
+    assert [len(step.tool_calls) for step in result.steps] == [0, 0, 1, 0]
+    assert result.steps[3].tool_call_id == result.steps[2].tool_calls[0].id
+    assert result.signals.tool_compliant
+
+
+def test_function_call_as_the_text_null_is_not_a_call(tmp_path):
+    result = one(tmp_path, {"messages": [say("user", "Hi"),
+                                         say("assistant", "Hello", function_call="null")]})
+    assert result.steps[1].tool_calls == []
+
+
+@pytest.mark.parametrize(
+    "tools", ["None", "NULL", "nullable", "null null", '"null"', "SECRET words", "[broken", 5, True]
+)
+def test_other_unreadable_tools_are_still_refused(tmp_path, tools):
+    source = write(tmp_path / "logs.jsonl", {"messages": [say("user", "Hi")], "tools": tools})
+    with pytest.raises(TypeError, match="^Record 1: tools must be a list$"):
+        ingest_traces(source, tmp_path / "c.parquet")
+
+
+@pytest.mark.parametrize("tools", ["[null]", ["null"], [None]])
+def test_null_inside_a_tool_list_is_still_refused(tmp_path, tools):
+    source = write(tmp_path / "logs.jsonl", {"messages": [say("user", "Hi")], "tools": tools})
+    with pytest.raises(TypeError, match="each tool definition must be an object"):
+        ingest_traces(source, tmp_path / "c.parquet")
+
+
+@pytest.mark.parametrize("calls", ["None", "SECRET words", "[broken"])
+def test_other_unreadable_calls_are_still_refused(tmp_path, calls):
+    row = {"messages": [say("user", "Hi"), say("assistant", "Hello", tool_calls=calls)]}
+    source = write(tmp_path / "logs.jsonl", row)
+    with pytest.raises(TypeError, match="^Record 1, message 2: tool_calls must be a list$"):
+        ingest_traces(source, tmp_path / "c.parquet")
+
+
 def test_older_function_calls_are_kept_and_linked_by_name(tmp_path):
     def old(name):
         return say("assistant", "", function_call=json.dumps({"name": name, "arguments": "{}"}))
