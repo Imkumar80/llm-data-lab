@@ -1,5 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,500;0,800;1,800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap");
 @import "tailwindcss";
+
+/* Bundled, so the page loads nothing from other sites. */
+@font-face { font-family: "Inter Tight"; src: url("./fonts/inter-tight-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Inter Tight"; src: url("./fonts/inter-tight-latin-wght-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Instrument Serif"; src: url("./fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Instrument Serif"; src: url("./fonts/instrument-serif-latin-400-italic.woff2") format("woff2"); font-style: italic; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("./fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 
 @theme {
   --font-grot: "Inter Tight", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -13,20 +19,30 @@
 }
 
 html { scroll-behavior: smooth; scroll-snap-type: y proximity; }
-body { font-family: var(--font-grot); background: var(--color-night); -webkit-font-smoothing: antialiased; }
+body { font-family: var(--font-grot); background: var(--color-night); word-spacing: 0.05em; -webkit-font-smoothing: antialiased; }
 
 .poster { position: relative; min-height: 100svh; scroll-snap-align: start; overflow: hidden; isolation: isolate; }
 .grain::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.4; mix-blend-mode: soft-light;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-.label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: lowercase; }
-.huge { font-weight: 800; letter-spacing: -0.055em; line-height: 0.86; }
+.label { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; word-spacing: 0; text-transform: lowercase; }
+.huge { font-weight: 800; letter-spacing: -0.05em; word-spacing: 0.07em; line-height: 0.88; }
 .huge i, .ital { font-style: italic; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 
+code { word-spacing: 0; }
+button { cursor: pointer; word-spacing: inherit; }
+
 .bar { transform-origin: left; transform: scaleX(0); transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
 .seen .bar { transform: scaleX(1); }
+
+/* One square is one record. Squares glide between file order and outcome order. */
+.cells { display: grid; grid-template-columns: repeat(25, minmax(0, 1fr)); }
+.cell { aspect-ratio: 1; border: 1.5px solid transparent; background-clip: padding-box; transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.15s; }
+.cell:hover { border-color: var(--color-night); }
+.length { transition: height 0.4s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.grow { transform-origin: left; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
