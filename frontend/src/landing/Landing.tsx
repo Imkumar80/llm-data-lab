@@ -76,10 +76,10 @@ function Chart() {
 const sign = (v: number) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
 
 const LIMITS: [string, string][] = [
-  ["Safer refusals.", "Every model, even the untrained one, made an unwanted or wrong change in 32 to 36 of the 54 tasks it should have refused."],
+  ["Safer refusals.", "Every model, even the untrained one, made an unwanted or wrong change in 60 to 66% of its attempts at tasks it should have refused."],
   ["That the other cleaning steps help.", "This simulated data has little mess, and two of the three quarantine rules never fired."],
-  ["Why raw data did worse.", "Raw arms keep failed attempts and also train on tool outputs. This run does not separate the two."],
-  ["That it holds elsewhere.", "One training seed, one simulated dataset. An earlier run with 70 training tasks was inconclusive."],
+  ["Why raw data did worse.", "Raw arms keep failed attempts and also train on tool outputs. These runs do not separate the two."],
+  ["That it holds elsewhere.", "Three training seeds, but all on the same training data and the same 200 tasks from one simulated shop. An earlier run with 70 training tasks was inconclusive."],
 ];
 
 const VERDICTS: [string, string][] = [
@@ -113,8 +113,8 @@ export default function Landing() {
       <Poster id="result" n={2} name="result" className="bg-bone">
         <div className="my-auto grid gap-10 py-10 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
           <div>
-            <p className="huge text-[clamp(4.5rem,14vw,12rem)]">65.5%</p>
-            <p className="huge ital mt-2 text-[clamp(2.5rem,7vw,6rem)] text-klein">vs 50.0%.</p>
+            <p className="huge text-[clamp(4.5rem,14vw,12rem)]">65.7%</p>
+            <p className="huge ital mt-2 text-[clamp(2.5rem,7vw,6rem)] text-klein">vs 49.3%.</p>
             <h2 className="mt-8 max-w-lg font-serif text-3xl leading-tight sm:text-4xl">
               Curated agent data beat raw data. It did <em>not</em> beat simply keeping the passing attempts.
             </h2>
@@ -129,7 +129,7 @@ export default function Landing() {
           </div>
           <div className="self-center">
             <Chart />
-            <p className="label mt-6 leading-relaxed">qwen3-4b · simulated shop · one training seed. intervals cover the choice of tasks only. the held-out test split has not been used.</p>
+            <p className="label mt-6 leading-relaxed">qwen3-4b · simulated shop · average of three training seeds. intervals cover the choice of tasks only, not differences between seeds. the held-out test split has not been used.</p>
           </div>
         </div>
         <Nav items={[["#top", "top"], ["#limits", "what it does not show"]]} />
@@ -181,7 +181,7 @@ export default function Landing() {
           <h2 className="huge text-[clamp(3.5rem,11vw,10rem)]">Trajectory <i>Studio.</i></h2>
           <p className="mt-6 max-w-xl text-lg">Open agent recordings locally, read them step by step, change a verdict or mask a step, then export training data. The original file is never changed; your edits go in a side file.</p>
           <ul className="mt-8 flex flex-wrap gap-2" aria-label="Verdict states">
-            {VERDICTS.map(([name, cls]) => <li key={name} className={`label rounded-sm px-2.5 py-1.5 normal-case ${cls}`}>{name}</li>)}
+            {VERDICTS.map(([name, cls]) => <li key={name} className={`label rounded-sm px-2.5 py-1.5 normal-case! ${cls}`}>{name}</li>)}
           </ul>
           <a href="#/studio" className="label mt-10 inline-block bg-night px-4 py-3 text-bone">open the studio →</a>
         </div>
