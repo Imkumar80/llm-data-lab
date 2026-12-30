@@ -58,7 +58,7 @@ llm-data-lab/
 ## Dependencies (`pyproject.toml`)
 The core keeps zero runtime dependencies. Everything here is an optional extra:
 - **`[trajectories]` extra (Phase 1):** `pydantic>=2.7`, `blake3>=0.4`, `pyarrow>=16.0`
-- **Added to `[trajectories]` in Phase 2:** `pyyaml>=6.0`, `common-expression-language>=0.1` (import as `cel`; requires Python 3.11 or newer, so rules are unavailable on 3.10)
+- **Added to `[trajectories]` in Phase 2:** `pyyaml>=6.0`, `common-expression-language>=0.1` (import as `cel`)
 - **Optional `[studio]` extra (Phase 4):** `fastapi>=0.115`, `uvicorn>=0.30`, `duckdb>=1.1`, `python-multipart>=0.0.9`
 
 ---
