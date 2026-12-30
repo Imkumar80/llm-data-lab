@@ -20,7 +20,12 @@ from llm_data_lab.pipeline import (
     write_run_manifest,
 )
 from llm_data_lab.token_stats import _load_tokenizer, token_stats
-from llm_data_lab.trajectories import ADAPTER_NAMES, OPTIONAL_DEPENDENCIES, SCRUB_MODES
+from llm_data_lab.trajectories import (
+    ADAPTER_NAMES,
+    OPTIONAL_DEPENDENCIES,
+    SCRUB_MODES,
+    UNLABELLED_MODES,
+)
 
 
 def _print_report(report: dict[str, Any], output: str | None = None) -> None:
@@ -35,6 +40,17 @@ def _print_report(report: dict[str, Any], output: str | None = None) -> None:
 def _run_trajectory_command(args: argparse.Namespace) -> dict[str, Any]:
     """Run a command that needs the optional [trajectories] dependencies."""
     try:
+        if args.command == "prepare":
+            from llm_data_lab.trajectories.prepare import prepare_traces
+
+            return prepare_traces(
+                args.input,
+                args.output,
+                config_path=args.config,
+                scrub=args.scrub,
+                pass_reward=args.pass_reward,
+                unlabelled=args.unlabelled,
+            )
         if args.command == "ingest":
             from llm_data_lab.trajectories.ingest import ingest_traces
 
@@ -181,6 +197,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--normalization", choices=NORMALIZATION_POLICIES, default="exact"
     )
     dpo_overlap.add_argument("--output", default=None)
+
+    prepare = commands.add_parser(
+        "prepare",
+        help="Turn raw agent logs into SFT and DPO files in one step (requires [trajectories]).",
+    )
+    prepare.add_argument("input", help="JSONL logs with an OpenAI or Anthropic 'messages' list.")
+    prepare.add_argument("-o", "--output", required=True, help="Directory to write.")
+    prepare.add_argument("-c", "--config", help="YAML curation config, instead of the default.")
+    prepare.add_argument("--scrub", choices=SCRUB_MODES, default="redact",
+                         help="What to do with secrets and personal data (default: redact).")
+    prepare.add_argument(
+        "--pass-reward", type=float, metavar="REWARD",
+        help="Without a verdict, count this reward or more as a pass and less as a fail.",
+    )
+    prepare.add_argument(
+        "--unlabelled", choices=UNLABELLED_MODES, default="skip",
+        help="Leave out conversations without a label (default), or treat them as passes.",
+    )
 
     ingest = commands.add_parser(
         "ingest",
@@ -336,6 +370,13 @@ def main() -> None:
                 raise SystemExit(f"Duplicate split name {name!r}")
             splits[name] = path
         _print_report(check_dpo_split_overlap(splits, normalization=args.normalization), args.output)
+    elif args.command == "prepare":
+        report = _run_trajectory_command(args)
+        from llm_data_lab.trajectories.prepare import exported_rows, summarize
+
+        print(summarize(report, args.output))
+        if not exported_rows(report):
+            raise SystemExit(1)
     elif args.command in {"ingest", "curate"}:
         _print_report(_run_trajectory_command(args))
     elif args.command in {"manifest", "run-manifest", "experiment-manifest"}:

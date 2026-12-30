@@ -71,11 +71,13 @@ def curate_catalog(
     tokenizer: Any | None = None,
     tokenizer_identifier: str | None = None,
     tokenizer_revision: str | None = None,
+    source_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Apply rules, dedup, surgery, splitting, and exports; return the audit report.
 
     The catalog is held in memory. Outputs are built beside ``output_dir`` and
-    moved into place only after they have been verified.
+    moved into place only after they have been verified. ``source_report`` describes
+    where a temporary catalog came from, and is recorded in the audit report.
     """
     catalog, config_file = Path(catalog_path), Path(config_path)
     output = Path(output_dir).resolve()
@@ -182,6 +184,11 @@ def curate_catalog(
             },
             "software": _software_environment(),
         }
+        if source_report is not None:
+            report["source"] = source_report
+            report["input"]["path"] = source_report["input"]["path"]
+            # The catalog is temporary, so only the checksum of the source file is useful.
+            del report["input"]["blake3"]
         (staging / REPORT_NAME).write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )

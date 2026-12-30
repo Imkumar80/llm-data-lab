@@ -454,7 +454,8 @@ def write_splits(folder: Path = SPLITS) -> None:
             "types": sorted({task.type for task in tasks}),
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         }
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8",
+                                          newline="\n")
 
 
 def load_split(split: str, limit: int | None = None, folder: Path = SPLITS) -> list[Task]:

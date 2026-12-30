@@ -1,14 +1,40 @@
 # LLM Data Lab
 
-**Reproducible data preparation and quality checks for language-model datasets.**
+**Turn raw AI-agent logs into clean SFT and DPO training files.**
 
 [![Tests](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/Imkumar80/llm-data-lab/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-LLM Data Lab helps researchers inspect, clean, split, and prepare JSONL corpora for existing training tools. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
+LLM Data Lab reads the conversations your agent already logs, removes secrets, broken runs, and duplicates, and writes files you can train on. It also cleans, splits, and checks plain-text JSONL corpora. Reports record what was read, what was written, why records were rejected, and the configuration used. Training stays in Transformers, TRL, or another training library.
 
 The project grew from data curation work in [KannadaSLM](https://github.com/Imkumar80/KannadaSLM). Language-specific rules are configurable and are not applied as universal defaults.
+
+## Quick start
+
+Needs Python 3.11 or newer for agent logs.
+
+```bash
+python -m pip install "llm-data-lab[trajectories] @ git+https://github.com/Imkumar80/llm-data-lab.git"
+llm-data-lab prepare logs.jsonl -o training_data
+```
+
+`logs.jsonl` holds one conversation per line, in OpenAI or Anthropic format, with a label saying whether the agent succeeded:
+
+```json
+{"messages": [{"role": "user", "content": "Weather in Goa?"}, {"role": "assistant", "content": "31C and sunny."}], "verdict": "pass"}
+```
+
+Include `tools` with your tool definitions if the agent calls any. The command prints what it kept, what it left out, and why, then writes:
+
+| File | Contents |
+| --- | --- |
+| `sft_trl.train.parquet`, `sft_trl.val.parquet` | Passing conversations, for SFT |
+| `dpo_pairs.train.parquet`, `dpo_pairs.val.parquet` | A pass and a fail for the same task, for DPO |
+| `curated.parquet` | Every conversation that was kept, with its verdict |
+| `audit_report.json` | Counts, checksums, and settings |
+
+**No labels?** Use `--pass-reward 1` if your logs have a `reward`, or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
 
 ## What it does
 
@@ -33,6 +59,7 @@ Each step reads and writes JSONL so intermediate data stays inspectable. Reports
 
 | If you need to… | Start here |
 | --- | --- |
+| Turn agent logs into training files in one step | [Quick start](#quick-start) |
 | Clean, deduplicate, filter, and split a corpus | [Prepare and inspect a corpus](#prepare-and-inspect-a-corpus) |
 | Measure tokens using a tokenizer | [Tokenizer-aware statistics](#tokenizer-aware-statistics) |
 | Export CPT, SFT, or DPO training examples | [Prepare training data](#prepare-training-data) |
@@ -49,36 +76,6 @@ Each step reads and writes JSONL so intermediate data stays inspectable. Reports
 - **Auditable by design:** SHA-256 checksums, row counts, operation settings, and versioned reports; rejected document contents are not copied into reports.
 - **Optional tokenizer support:** token counts and task-specific export validation without making Transformers a core dependency.
 - **Bring your own trainer:** preparation adapters and handoff examples work with existing Transformers/TRL workflows; no custom training loop is included.
-
-## Benchmark: does curated data train a better agent?
-
-We trained Qwen3-4B on tool-calling traces from a [simulated shop](examples/tool_sim/README.md), prepared in different ways, and tested every model on the same 200 development tasks.
-
-**Curated data beat raw data, 65.7% to 49.3%, in all three training seeds. It did not beat simply keeping the passing attempts (66.5%).** This is an early result on simulated data.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/scores-dark.svg">
-  <img alt="Bar chart of strict pass rate, average of three training seeds. Base 49.0%, raw 49.3%, random part of raw 54.5%, passes only 66.5%, random part of passes 65.2%, curated 65.7%, curated trained longer 66.0%, curated then DPO 67.0%." src="docs/assets/tool_sim_dev/scores-light.svg" width="860">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/differences-dark.svg">
-  <img alt="Differences in strict pass rate on all 200 tasks, averaged over three training seeds, with 95% intervals. Curated minus raw +16.3 (11.3 to 21.7). Curated minus random part of raw +11.2 (6.8 to 15.8). Curated minus random part of passes +0.5 (-1.2 to 2.5). Curated trained longer minus passes only -0.5 (-2.0 to 1.0)." src="docs/assets/tool_sim_dev/differences-light.svg" width="860">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/task_types-dark.svg">
-  <img alt="Strict pass rate by task type for raw and curated. The largest gains are refusing to cancel shipped orders, 2% to 100%, and replacing an order, 52% to 91%. Refusing refunds and requests about another customer's order stay at 0% for both." src="docs/assets/tool_sim_dev/task_types-light.svg" width="860">
-</picture>
-
-**What it does not show**
-
-- **Safer refusals.** Every model, including the untrained one, made an unwanted or wrong change in 60% to 66% of its attempts at tasks it should have refused, and acted on another customer's order every time. The gain on shipped orders is a better explanation and reason code; no model changed those orders.
-- **That the other cleaning steps help.** This simulated data has little mess, and two of the three quarantine rules never fired.
-- **Why raw data did worse.** The raw arms keep failed attempts and also train on tool outputs. These runs do not separate the two.
-- **That it holds for another dataset.** The three seeds repeat only the training: they share the same generated attempts and the same 200 tasks, and the intervals cover the choice of tasks only. An earlier run with 70 training tasks was inconclusive on curated against raw, +5.5 points (0.0 to 11.0), and had curated 5.0 points below passes only (1.5 to 8.5). The held-out test split has not been used.
-
-[Setup, training sizes, and all scores](examples/tool_sim/README.md#dev-results) · [Chart data](docs/assets/tool_sim_dev)
 
 ## Get started
 
@@ -209,6 +206,36 @@ Where applicable, cleaning, deduplication, filtering, splitting, token statistic
 Deduplication is exact after cleaning; it is not semantic deduplication. Keep source dataset names, revisions, licenses, and checksums with your run records. Do not commit private or licensed data, model weights, credentials, or generated checkpoints.
 
 Corpus statistics and data-quality reports describe the data. They do not establish that preprocessing improves model quality; that requires a controlled, held-out model evaluation.
+
+## Benchmark: does curated data train a better agent?
+
+We trained Qwen3-4B on tool-calling traces from a [simulated shop](examples/tool_sim/README.md), prepared in different ways, and tested every model on the same 200 development tasks.
+
+**Curated data beat raw data, 65.7% to 49.3%, in all three training seeds. It did not beat simply keeping the passing attempts (66.5%).** This is an early result on simulated data.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/scores-dark.svg">
+  <img alt="Bar chart of strict pass rate, average of three training seeds. Base 49.0%, raw 49.3%, random part of raw 54.5%, passes only 66.5%, random part of passes 65.2%, curated 65.7%, curated trained longer 66.0%, curated then DPO 67.0%." src="docs/assets/tool_sim_dev/scores-light.svg" width="860">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/differences-dark.svg">
+  <img alt="Differences in strict pass rate on all 200 tasks, averaged over three training seeds, with 95% intervals. Curated minus raw +16.3 (11.3 to 21.7). Curated minus random part of raw +11.2 (6.8 to 15.8). Curated minus random part of passes +0.5 (-1.2 to 2.5). Curated trained longer minus passes only -0.5 (-2.0 to 1.0)." src="docs/assets/tool_sim_dev/differences-light.svg" width="860">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tool_sim_dev/task_types-dark.svg">
+  <img alt="Strict pass rate by task type for raw and curated. The largest gains are refusing to cancel shipped orders, 2% to 100%, and replacing an order, 52% to 91%. Refusing refunds and requests about another customer's order stay at 0% for both." src="docs/assets/tool_sim_dev/task_types-light.svg" width="860">
+</picture>
+
+**What it does not show**
+
+- **Safer refusals.** Every model, including the untrained one, made an unwanted or wrong change in 60% to 66% of its attempts at tasks it should have refused, and acted on another customer's order every time. The gain on shipped orders is a better explanation and reason code; no model changed those orders.
+- **That the other cleaning steps help.** This simulated data has little mess, and two of the three quarantine rules never fired.
+- **Why raw data did worse.** The raw arms keep failed attempts and also train on tool outputs. These runs do not separate the two.
+- **That it holds for another dataset.** The three seeds repeat only the training: they share the same generated attempts and the same 200 tasks, and the intervals cover the choice of tasks only. An earlier run with 70 training tasks was inconclusive on curated against raw, +5.5 points (0.0 to 11.0), and had curated 5.0 points below passes only (1.5 to 8.5). The held-out test split has not been used.
+
+[Setup, training sizes, and all scores](examples/tool_sim/README.md#dev-results) · [Chart data](docs/assets/tool_sim_dev)
 
 ## Current scope and next steps
 
