@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import secrets
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -51,6 +53,14 @@ FILES = {
 
 class StudioServer(ThreadingHTTPServer):
     daemon_threads = True
+    # Windows would let a second studio take the same port, and either could then answer.
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
+
+    def server_bind(self) -> None:
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, port: int, workspace: Workspace) -> None:
         super().__init__(("127.0.0.1", port), Handler)
@@ -335,6 +345,8 @@ def serve(
             workspace.background(run, run.open)
         if threading.current_thread() is threading.main_thread():
             signal.signal(signal.SIGTERM, stop)
+            if hasattr(signal, "SIGBREAK"):  # Windows sends this when the terminal is closed.
+                signal.signal(signal.SIGBREAK, stop)
         print(f"LLM Data Lab Studio is running. Open this address:\n\n  {server.address}\n")
         print("Your logs stay on this computer. Download your files before stopping: everything "
               "the studio made is deleted then.\nPress Ctrl+C to stop.", flush=True)

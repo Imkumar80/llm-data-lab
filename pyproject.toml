@@ -21,7 +21,7 @@ trajectories = [
   "pyarrow>=16.0",
   "pydantic>=2.7",
   "pyyaml>=6.0",
-  "tokenizers>=0.19",
+  "tokenizers>=0.19,<1",  # 1.0 replaced the functions that count tokens.
 ]
 training = [
   "accelerate>=1.0,<2",

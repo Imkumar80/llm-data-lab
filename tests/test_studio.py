@@ -85,6 +85,11 @@ def example(studio):
     return studio, studio.check("example.jsonl", EXAMPLE.read_bytes(), CHECK)
 
 
+def test_two_studios_never_share_a_port(studio, tmp_path):
+    with pytest.raises(OSError):
+        StudioServer(studio.port, Workspace(tmp_path / "second", workers=1))
+
+
 # What happened to every record
 
 
