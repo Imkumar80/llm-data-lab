@@ -139,6 +139,25 @@ def _divide(trajectory: Trajectory) -> tuple[list[Step], list[Step]]:
     return trajectory.steps, []
 
 
+TASK_ID_FIELDS = ("task_id", "instance_id", "task_name")
+
+
+def _task_ids(trajectory: Trajectory) -> dict[str, Any]:
+    """Collect the source's own task ids, from the record or an object directly inside it."""
+    nested = [value for value in trajectory.extra.values() if isinstance(value, dict)]
+    return {
+        name: source[name]
+        for source in (*nested, trajectory.extra)
+        for name in TASK_ID_FIELDS
+        if isinstance(source.get(name), (str, int))
+    }
+
+
+def _same_task(first: Trajectory, second: Trajectory) -> bool:
+    ids, others = _task_ids(first), _task_ids(second)
+    return all(others.get(name, value) == value for name, value in ids.items())
+
+
 def build_dpo_rows(trajectories: list[Trajectory]) -> tuple[list[dict[str, Any]], Counter[str]]:
     """Pair every GENUINE_FAIL with the best GENUINE_PASS for the same prompt.
 
@@ -173,6 +192,11 @@ def build_dpo_rows(trajectories: list[Trajectory]) -> tuple[list[dict[str, Any]]
         candidates = [item for item in candidates if context(item) == context(rejected)]
         if not candidates:
             skipped["different_prompt_or_tools"] += 1
+            continue
+        # Different tasks can open with the same words, such as "I need help with my order".
+        candidates = [item for item in candidates if _same_task(item, rejected)]
+        if not candidates:
+            skipped["different_task_id"] += 1
             continue
         rejected_hash = exact_steps_hash(rejected_steps)
         candidates = [

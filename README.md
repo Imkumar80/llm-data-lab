@@ -25,7 +25,7 @@ llm-data-lab prepare logs.jsonl -o training_data
 {"messages": [{"role": "user", "content": "Weather in Goa?"}, {"role": "assistant", "content": "31C and sunny."}], "verdict": "pass"}
 ```
 
-Include `tools` with your tool definitions if the agent calls any. The command prints what it kept, what it left out, and why, then writes:
+Include `tools` with your tool definitions if the agent calls any. ShareGPT `conversations`, a `trajectory` list, JSON stored as text, and Harbor's ATIF v1 files are detected too; for Harbor, pass the job folder and the labels come from its results. The command prints what it kept, what it left out, and why, then writes:
 
 | File | Contents |
 | --- | --- |
@@ -34,7 +34,7 @@ Include `tools` with your tool definitions if the agent calls any. The command p
 | `curated.parquet` | Every conversation that was kept, with its verdict |
 | `audit_report.json` | Counts, checksums, and settings |
 
-**No labels?** Use `--pass-reward 1` if your logs have a `reward`, or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
+**No `verdict`?** Use `--label-field resolved` if a field named `resolved` holds true or false, or pass or fail; `--pass-reward 1` if your logs have a `reward`; or `--unlabelled pass` if every conversation is a good example. Unreadable lines are skipped and listed. See [how it did on eight public log sources](docs/real_logs_report.md). To change the rules, copy the [default config](src/llm_data_lab/trajectories/default_curate.yaml) and pass it with `-c`. To run the two stages separately, see [`ingest`](#ingest-agent-traces) and [`curate`](#curate-agent-traces).
 
 ## What it does
 

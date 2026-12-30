@@ -10,6 +10,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from llm_data_lab.pipeline import read_jsonl
+from llm_data_lab.trajectories.adapters.harbor import convert_atif, is_atif, iter_job
+from llm_data_lab.trajectories.adapters.shapes import normalize
 from llm_data_lab.trajectories.schema import (
     QUARANTINED_VERDICTS,
     Step,
@@ -195,15 +197,25 @@ def _declared_tools(row: dict[str, Any], where: str) -> list[str]:
 
 def _convert(row: dict[str, Any], record_number: int) -> Trajectory:
     where = f"Record {record_number}"
-    messages = row.get("messages")
-    if not isinstance(messages, list) or not messages:
-        raise ValueError(f"{where}: 'messages' must be a non-empty list")
+    untrained: set[int] = set()
+    try:
+        if is_atif(row):
+            row, untrained = convert_atif(row)
+        else:
+            row = normalize(row)
+    except ValueError as exc:
+        raise ValueError(f"{where}: {exc}") from None
+    messages = row["messages"]
 
     conversation = _Conversation()
     if row.get("system") is not None:  # Anthropic keeps the system prompt at the top level.
         conversation.add("system", content=conversation.text(row["system"], f"{where}, system"))
     for message_number, message in enumerate(messages, 1):
+        first = len(conversation.steps)
         conversation.add_message(message, f"{where}, message {message_number}")
+        if message_number - 1 in untrained:
+            for step in conversation.steps[first:]:
+                step.loss_mask = 0
 
     verdict = row.get("verdict")
     if verdict is None:
@@ -269,20 +281,56 @@ def _convert_checked(row: dict[str, Any], record_number: int) -> Trajectory:
         ) from None
 
 
+def _json_document(path: Path) -> list[Any] | None:
+    """Read a ``.json`` file holding one record or a list; None when it is really JSONL."""
+    if path.suffix.lower() != ".json":
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, list) else [value]
+
+
 class OpenAIJsonlAdapter:
-    """Reads one conversation per line from its ``messages`` list."""
+    """Reads one conversation per line, a ``.json`` file, or a Harbor job folder.
+
+    The layout of each record is detected; see ``shapes.normalize`` and ``harbor``.
+    """
 
     name = "openai_jsonl"
 
     def iter_trajectories(
         self, path: str | Path, on_error: Callable[[str], None] | None = None
     ) -> Iterator[tuple[int, Trajectory]]:
+        path = Path(path)
+        documents: Iterator[tuple[str, Any]] | None = None
+        if path.is_dir():
+            documents = iter_job(path, on_error)
+        else:
+            rows = _json_document(path)
+            if rows is not None:
+                documents = ((f"Record {n}", row) for n, row in enumerate(rows, 1))
+        if documents is not None:
+            for record_number, (place, row) in enumerate(documents, 1):
+                try:
+                    if not isinstance(row, dict):
+                        raise TypeError(f"Record {record_number}: must be a JSON object")
+                    trajectory = _convert_checked(row, record_number)
+                except (TypeError, ValueError) as exc:
+                    message = str(exc).replace(f"Record {record_number}", place, 1)
+                    if on_error is None:
+                        raise type(exc)(message) from None
+                    on_error(message)
+                    continue
+                yield record_number, trajectory
+            return
         if on_error is None:
             for record_number, row in enumerate(read_jsonl(path), 1):
                 yield record_number, _convert_checked(row, record_number)
             return
         # Read bytes, so that one badly encoded line does not end the whole file.
-        with Path(path).open("rb") as handle:
+        with path.open("rb") as handle:
             for record_number, line in enumerate(handle, 1):
                 if not line.strip():
                     continue

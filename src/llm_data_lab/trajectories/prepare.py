@@ -21,13 +21,14 @@ def prepare_traces(
     scrub: str = "redact",
     pass_reward: float | None = None,
     unlabelled: str = "skip",
+    label_field: str | None = None,
 ) -> dict[str, Any]:
     """Ingest and curate logs, skipping unusable records, and return the audit report."""
     with tempfile.TemporaryDirectory(prefix="llm-data-lab-") as folder:
         catalog = Path(folder) / "catalog.parquet"
         source = ingest_traces(
             input_path, catalog, adapter=adapter, scrub=scrub, on_error="skip",
-            pass_reward=pass_reward, unlabelled=unlabelled,
+            pass_reward=pass_reward, unlabelled=unlabelled, label_field=label_field,
         )
         del source["output"]  # The intermediate catalog is not kept.
         return curate_catalog(
@@ -89,6 +90,8 @@ def summarize(report: dict[str, Any], output_dir: str | Path) -> str:
         if source["unlabelled_with_reward"]:
             tips.append("Some unlabelled conversations have a reward. Use --pass-reward 1 to count "
                         "a reward of 1 or more as a pass and anything lower as a fail.")
+        tips.append("If a field in your logs says whether the run succeeded, name it with "
+                    "--label-field.")
         tips.append('Add "verdict": "pass" or "verdict": "fail" to each record, or use '
                     "--unlabelled pass if every unlabelled conversation is a good example.")
     rows = {kind: sum(i["rows"] for i in report["outputs"].values() if i["format"] == kind)
