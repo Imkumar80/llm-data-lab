@@ -10,6 +10,7 @@ from blake3 import blake3
 
 from llm_data_lab.token_stats import _token_ids
 from llm_data_lab.trajectories.exporters import read_columns
+from llm_data_lab.trajectories.plan import Entry
 from llm_data_lab.trajectories.schema import (
     QUARANTINED_VERDICTS,
     Step,
@@ -65,10 +66,17 @@ def step_token_counts(trajectories: Iterable[Trajectory], tokenizer: Any | None)
     return counts
 
 
+def add_counts(total: dict[str, Any], more: dict[str, Any]) -> None:
+    """Add one ``step_token_counts`` result to another, in place."""
+    for role, counts in more.items():
+        for name, number in counts.items():
+            total[role][name] += number
+
+
 def verify_exports(
     directory: Path,
     files: dict[str, dict[str, Any]],
-    curated: Iterable[Trajectory],
+    curated: Iterable[Trajectory | Entry],
 ) -> int:
     """Re-read written exports and check them; return the train/val task overlap.
 

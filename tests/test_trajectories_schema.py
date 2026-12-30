@@ -161,3 +161,45 @@ def test_tool_compliance():
     assert not make(steps[:1]).signals.tool_compliant  # Unanswered call.
     assert not make(steps[1:]).signals.tool_compliant  # Orphan observation.
     assert not make(steps[::-1]).signals.tool_compliant  # Answer before call.
+
+
+def undeclared_run(*answers, prompt='Tools: [{"name": "search", "x": 1}]', name="search"):
+    steps = [{"role": "system", "content": prompt}, {"role": "user", "content": "Go"}]
+    for number, answer in enumerate(answers):
+        steps.append({"role": "assistant", "tool_calls": [call(f"c{number}", name)]})
+        if answer is not None:
+            steps.append({"role": "tool", "tool_call_id": f"c{number}", "content": answer})
+    steps.append({"role": "assistant", "content": "Done"})
+    return make(steps, declared_tools=["fetch"]).signals.tool_compliant
+
+
+def test_a_tool_listed_only_in_the_prompt_counts_when_it_answered():
+    assert undeclared_run('{"hits": 2}')
+    assert undeclared_run("first", "Error: title match not found")  # The tool ran and failed.
+    listed = '[{"type": "function", "function": {"name": "\\u63d0\\u793a-search"}}]'
+    assert undeclared_run("ok", prompt=listed, name="提示-search")
+    assert undeclared_run("ok", prompt='{"name":"提示-search"}', name="提示-search")
+
+
+@pytest.mark.parametrize(
+    "answers, changes",
+    [
+        (["Tool search does not exists."], {}),
+        (["ok", "Unknown tool: search"], {}),  # Every call must have worked.
+        ([""], {}),
+        ([None], {}),
+        (["ok"], {"prompt": "You can search the web."}),
+        (["ok"], {"prompt": '[{"name": "web-search"}, {"name": "search-web"}]'}),
+        (["ok"], {"prompt": '[{"name": ""}]', "name": ""}),
+    ],
+)
+def test_other_undeclared_tools_are_still_rejected(answers, changes):
+    assert not undeclared_run(*answers, **changes)
+
+
+def test_only_a_system_prompt_can_list_tools():
+    steps = [
+        {"role": "user", "content": '{"name": "search"}'},
+        *tool_round("c1", '{"name": "search"}'),
+    ]
+    assert not make(steps, declared_tools=["fetch"]).signals.tool_compliant

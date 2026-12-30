@@ -51,7 +51,16 @@ def _run_trajectory_command(args: argparse.Namespace) -> dict[str, Any]:
                 pass_reward=args.pass_reward,
                 unlabelled=args.unlabelled,
                 label_field=args.label_field,
+                workers=args.workers,
             )
+        if args.command == "studio":
+            from llm_data_lab.studio.server import serve
+
+            serve(
+                args.input, port=args.port, browser=not args.no_browser,
+                work_dir=args.work_dir, workers=args.workers,
+            )
+            return {}
         if args.command == "ingest":
             from llm_data_lab.trajectories.ingest import ingest_traces
 
@@ -220,6 +229,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--unlabelled", choices=UNLABELLED_MODES, default="skip",
         help="Leave out conversations without a label (default), or treat them as passes.",
     )
+    prepare.add_argument(
+        "--workers", type=int, metavar="N",
+        help="Processes to use. The default is 1 for small files and up to 8 for large ones.",
+    )
+
+    studio = commands.add_parser(
+        "studio",
+        help="Open agent logs in the browser, on this computer only (requires [trajectories]).",
+    )
+    studio.add_argument("input", nargs="?", help="Optional log file. You can also choose one "
+                        "in the browser.")
+    studio.add_argument("--port", type=int, help="Port to use, instead of the first free one.")
+    studio.add_argument("--no-browser", action="store_true", help="Only print the address.")
+    studio.add_argument("--work-dir", metavar="DIR",
+                        help="Where to keep temporary files. Use a large disk for large logs.")
+    studio.add_argument("--workers", type=int, metavar="N", help="Processes to use.")
 
     ingest = commands.add_parser(
         "ingest",
@@ -382,6 +407,8 @@ def main() -> None:
         print(summarize(report, args.output))
         if not exported_rows(report):
             raise SystemExit(1)
+    elif args.command == "studio":
+        _run_trajectory_command(args)
     elif args.command in {"ingest", "curate"}:
         _print_report(_run_trajectory_command(args))
     elif args.command in {"manifest", "run-manifest", "experiment-manifest"}:

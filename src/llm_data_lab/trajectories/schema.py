@@ -148,7 +148,11 @@ TOOL_ERROR_RE = re.compile(
 
 
 def _reports_env_error(content: str) -> bool:
-    match = ENV_ERROR_RE.search(content)
+    # Searching all of a long output to look at its start is the slowest part of curation.
+    # A match beyond this cut would need over 1,800 spaces inside it.
+    match = ENV_ERROR_RE.search(content, 0, ENV_ERROR_WINDOW + 1800)
+    if match and match.end() == ENV_ERROR_WINDOW + 1800:  # The cut may have ended a longer word.
+        match = ENV_ERROR_RE.search(content)
     return match is not None and match.start() < ENV_ERROR_WINDOW
 
 
@@ -164,31 +168,75 @@ def observation_failed(trajectory: Trajectory, step: Step) -> bool:
 
 
 FINAL_TOOLS = {"finish", "submit"}
+NO_SUCH_TOOL_RE = re.compile(
+    r"\btool\b.*\b(?:does\s+not\s+exists?|not\s+found|is\s+not\s+available)\b"
+    r"|\b(?:unknown|no\s+such|invalid)\s+(?:tool|function)\b",
+    re.IGNORECASE,
+)
 
 
-def _is_tool_compliant(trajectory: Trajectory) -> bool:
-    declared = set(trajectory.declared_tools)
-    unanswered: dict[str, str] = {}
-    answered_names: set[str] = set()
+def _listed_in_prompt(name: str, steps: list[Step]) -> bool:
+    """Whether a system prompt defines this exact tool, as in ``{"name": "search"}``."""
+    spellings = {json.dumps(name), json.dumps(name, ensure_ascii=False)}
+    pattern = re.compile(r'"name"\s*:\s*(?:' + "|".join(map(re.escape, spellings)) + ")")
+    return any(step.role == "system" and pattern.search(step.content or "") for step in steps)
+
+
+def _unknown_tool_step(trajectory: Trajectory, declared: set[str]) -> int | None:
+    """Return the first step that calls a tool the agent did not have, or None.
+
+    Some logs list a tool in the prompt but not in the ``tools`` field. Such a call is
+    accepted only when the prompt defines the tool and the tool gave a real answer.
+    """
+    waiting: dict[str, int] = {}
+    listed: dict[str, bool] = {}
     for step in trajectory.steps:
         for call in step.tool_calls:
-            if declared and call.name not in declared:
-                return False
+            if call.name in declared:
+                continue
+            if call.name not in listed:
+                listed[call.name] = bool(call.name) and _listed_in_prompt(
+                    call.name, trajectory.steps
+                )
+            if not listed[call.name]:
+                return step.idx
+            waiting[call.id] = step.idx
+        if step.role == "tool" and step.tool_call_id in waiting:
+            answer = (step.content or "").strip()
+            called_at = waiting.pop(step.tool_call_id)
+            if not answer or NO_SUCH_TOOL_RE.search(answer[:200]):
+                return called_at
+    return min(waiting.values(), default=None)
+
+
+def tool_problem(trajectory: Trajectory) -> tuple[str, int] | None:
+    """Return what is wrong with the tool calls and at which step, or None when they are sound."""
+    declared = set(trajectory.declared_tools)
+    if declared and (unknown := _unknown_tool_step(trajectory, declared)) is not None:
+        return "undeclared_tool", unknown
+    unanswered: dict[str, str] = {}
+    answered_names: set[str] = set()
+    called_at: dict[str, int] = {}
+    for step in trajectory.steps:
+        for call in step.tool_calls:
             if not call.id or call.id in unanswered:
-                return False
+                return "missing_or_repeated_call_id", step.idx
             unanswered[call.id] = call.name
+            called_at[call.id] = step.idx
         if step.role == "tool":
             if step.tool_call_id not in unanswered:
-                return False
+                return "answer_without_call", step.idx
             answered_names.add(unanswered.pop(step.tool_call_id))
     if not unanswered:
-        return True
+        return None
     # A run may end with a call that nothing answers, such as "finish" or "submit". A tool that
     # was answered earlier in the run is different: there the run was cut off.
     last = {call.id for call in trajectory.steps[-1].tool_calls}
     # Some agents submit twice, and only the first gets a reply asking them to check their work.
     cut_off = answered_names & set(unanswered.values()) - FINAL_TOOLS
-    return bool(answered_names) and unanswered.keys() == last and not cut_off
+    if answered_names and unanswered.keys() == last and not cut_off:
+        return None
+    return "unanswered_call", min(called_at[call_id] for call_id in unanswered)
 
 
 def _errors(trajectory: Trajectory) -> tuple[bool, bool]:
@@ -229,7 +277,7 @@ def compute_signals(trajectory: Trajectory) -> TrajectorySignals:
     has_env_error, has_recovery = _errors(trajectory)
     return TrajectorySignals(
         schema_valid=all(c.valid_schema for s in trajectory.steps for c in s.tool_calls),
-        tool_compliant=_is_tool_compliant(trajectory),
+        tool_compliant=tool_problem(trajectory) is None,
         has_env_error=has_env_error,
         has_secret_leak=trajectory.signals.has_secret_leak,
         has_recovery=has_recovery,

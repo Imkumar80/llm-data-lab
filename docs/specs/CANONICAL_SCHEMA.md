@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 QUARANTINED_VERDICTS = frozenset({"PENDING", "VOID", "INFRA", "STALE"})
 
-class Verdict(str, Enum):  # StrEnum needs Python 3.11; the project supports 3.10
+class Verdict(str, Enum):
     GENUINE_PASS = "GENUINE_PASS"
     GENUINE_FAIL = "GENUINE_FAIL"
     PENDING = "PENDING"

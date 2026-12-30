@@ -6,34 +6,8 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from blake3 import blake3
-
-from llm_data_lab.trajectories.schema import Step, Trajectory, canonical_json
-
-
-def exact_steps_hash(steps: list[Step]) -> str:
-    """Hash step contents, ignoring latency, loss masks, and generated call ids."""
-    call_numbers: dict[str, int] = {}
-    canonical = []
-    for step in steps:
-        calls = [
-            [call_numbers.setdefault(call.id, len(call_numbers)), call.name, call.arguments,
-             call.raw_arguments]
-            for call in step.tool_calls
-        ]
-        answers = call_numbers.get(step.tool_call_id, -1) if step.tool_call_id else None
-        canonical.append([step.role, step.content, step.thinking, calls, answers])
-    return blake3(canonical_json(canonical).encode("utf-8")).hexdigest()
-
-
-def has_ambiguous_task(trajectory: Trajectory) -> bool:
-    """Whether equal task hashes may hide different tasks.
-
-    This happens when there is no user text, or when redaction removed the part
-    of the prompt that told two tasks apart.
-    """
-    prompt = next((step.content for step in trajectory.steps if step.role == "user"), None)
-    return not trajectory.task_hash or "[REDACTED:" in (prompt or "")
+from llm_data_lab.trajectories.plan import exact_steps_hash, has_ambiguous_task
+from llm_data_lab.trajectories.schema import Trajectory
 
 
 def _reward(trajectory: Trajectory) -> float:
@@ -48,6 +22,35 @@ _RANKS: dict[str, Callable[[Trajectory], Any]] = {
 }
 
 
+def dedup_key(trajectory: Trajectory, mode: str) -> str | None:
+    """Return a key shared by duplicates, or None when the trajectory must be left alone."""
+    if mode == "exact":
+        return exact_steps_hash(trajectory.steps)
+    # Equal hashes of an ambiguous task do not show that two tasks are the same.
+    return None if has_ambiguous_task(trajectory) else trajectory.signals.action_skeleton_hash
+
+
+def rank(trajectory: Trajectory, keep: str) -> Any:
+    """Return a sort key; the lowest one in a group is kept."""
+    return _RANKS[keep](trajectory)
+
+
+def find_duplicates(items: list[tuple[str, str | None, Any]]) -> dict[int, int]:
+    """Map the position of each dropped item to the one kept in its place.
+
+    Each item is its verdict, ``dedup_key``, and ``rank``.
+    """
+    groups: dict[tuple[str, str], list[int]] = {}
+    for index, (verdict, key, _) in enumerate(items):
+        if key is not None:
+            groups.setdefault((verdict, key), []).append(index)
+    replaced = {}
+    for indices in groups.values():
+        kept = min(indices, key=lambda index: items[index][2])
+        replaced.update({index: kept for index in indices if index != kept})
+    return replaced
+
+
 def deduplicate(
     trajectories: list[Trajectory], *, mode: str, keep: str
 ) -> tuple[list[Trajectory], Counter[str]]:
@@ -60,21 +63,8 @@ def deduplicate(
         raise ValueError("dedup mode must be 'exact' or 'structural'")
     if keep not in _RANKS:
         raise ValueError(f"dedup keep must be one of {', '.join(_RANKS)}")
-    groups: dict[tuple[str, str], list[int]] = {}
-    for index, trajectory in enumerate(trajectories):
-        if mode == "exact":
-            key = exact_steps_hash(trajectory.steps)
-        elif has_ambiguous_task(trajectory):
-            key = f"unique:{index}"
-        else:
-            key = trajectory.signals.action_skeleton_hash
-        groups.setdefault((trajectory.verdict.value, key), []).append(index)
-
-    rank = _RANKS[keep]
-    kept: set[int] = set()
-    dropped: Counter[str] = Counter()
-    for (verdict, _), indices in groups.items():
-        kept.add(min(indices, key=lambda index: rank(trajectories[index])))
-        if len(indices) > 1:
-            dropped[verdict] += len(indices) - 1
-    return [t for index, t in enumerate(trajectories) if index in kept], dropped
+    replaced = find_duplicates(
+        [(t.verdict.value, dedup_key(t, mode), rank(t, keep)) for t in trajectories]
+    )
+    dropped = Counter(trajectories[index].verdict.value for index in replaced)
+    return [t for index, t in enumerate(trajectories) if index not in replaced], dropped

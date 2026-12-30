@@ -1,6 +1,6 @@
 # ADR-0004: Canonical Agent Trajectory Schema, 6-State Verdicts, and Local Studio Boundary
 
-- **Status:** Accepted
+- **Status:** Accepted; point 4 (the studio) superseded by [ADR 0005](0005-studio-on-the-standard-library.md)
 - **Date:** 2026-12-04
 - **Relates to:** ADR-0002 (Keep model runtimes out of the data core)
 

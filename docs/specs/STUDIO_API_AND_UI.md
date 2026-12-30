@@ -1,5 +1,7 @@
 # Local Trajectory Studio: API, DuckDB & UI Spec
 
+> **Superseded** by [ADR 0005](../adr/0005-studio-on-the-standard-library.md). The studio was built without FastAPI, DuckDB, or React, and does not edit verdicts. This is kept as history.
+
 ## 1. Local-First Storage & Immutability
 - **Primary Store:** Local Parquet file (`catalog.parquet`) queried directly via **DuckDB**.
 - **Human Override Patch Log:** Stored beside the catalog as `<catalog_stem>.overrides.jsonl`.

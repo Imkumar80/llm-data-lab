@@ -70,11 +70,18 @@ def row_to_trajectory(row: dict[str, Any]) -> Trajectory:
 
 
 class CatalogWriter:
-    """Writes rows in batches so memory use does not grow with the catalog."""
+    """Writes rows in batches so memory use does not grow with the catalog.
 
-    def __init__(self, path: str | Path, *, batch_size: int = 500) -> None:
+    A batch ends after ``batch_size`` rows or about ``batch_chars`` characters of text.
+    """
+
+    def __init__(
+        self, path: str | Path, *, batch_size: int = 500, batch_chars: int = 16_000_000
+    ) -> None:
         self._writer = pq.ParquetWriter(path, CATALOG_SCHEMA)
         self._batch_size = batch_size
+        self._batch_chars = batch_chars
+        self._chars = 0
         self._rows: list[dict[str, Any]] = []
 
     def __enter__(self) -> CatalogWriter:
@@ -89,21 +96,32 @@ class CatalogWriter:
 
     def write_row(self, row: dict[str, Any]) -> None:
         self._rows.append(row)
-        if len(self._rows) >= self._batch_size:
+        self._chars += sum(len(row[name]) for name in _JSON_COLUMNS)
+        if len(self._rows) >= self._batch_size or self._chars >= self._batch_chars:
             self._flush()
 
     def _flush(self) -> None:
         if self._rows:
             self._writer.write_table(pa.Table.from_pylist(self._rows, schema=CATALOG_SCHEMA))
             self._rows = []
+            self._chars = 0
 
 
 def read_catalog(path: str | Path) -> Iterator[Trajectory]:
     """Yield trajectories from a catalog written by this version of the schema."""
+    for rows in read_catalog_rows(path):
+        for row in rows:
+            yield row_to_trajectory(row)
+
+
+def read_catalog_rows(path: str | Path, batch_bytes: int = 4_000_000) -> Iterator[list[dict[str, Any]]]:
+    """Yield batches of undecoded rows of about ``batch_bytes``, for ``row_to_trajectory``."""
     with pq.ParquetFile(path) as parquet:
         version = (parquet.schema_arrow.metadata or {}).get(_VERSION_KEY)
         if version != str(CATALOG_SCHEMA_VERSION).encode():
             raise ValueError(f"{path}: not a version {CATALOG_SCHEMA_VERSION} trajectory catalog")
-        for batch in parquet.iter_batches(batch_size=500):
-            for row in batch.to_pylist():
-                yield row_to_trajectory(row)
+        metadata = parquet.metadata
+        size = sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups))
+        batch_size = min(200, max(1, batch_bytes * metadata.num_rows // max(1, size)))
+        for batch in parquet.iter_batches(batch_size=batch_size):
+            yield batch.to_pylist()

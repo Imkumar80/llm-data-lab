@@ -1,15 +1,31 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-data-lab"
 version = "0.1.0"
-description = "Reproducible data preparation utilities for language-model research"
+description = "Convert AI-agent logs into SFT and DPO training files, and check them on the way"
 readme = "README.md"
-requires-python = ">=3.10"
-license = {text = "MIT"}
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "Kumar R Shet"}]
+keywords = ["agents", "dpo", "fine-tuning", "llm", "sft", "tool-calling", "training-data"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Science/Research",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
 
 [project.optional-dependencies]
@@ -17,10 +33,11 @@ dev = ["pytest>=8.0", "ruff>=0.5"]
 transformers = ["transformers>=4.44"]
 trajectories = [
   "blake3>=0.4",
-  "common-expression-language>=0.1; python_version >= '3.11'",
+  "common-expression-language>=0.7,<1",
   "pyarrow>=16.0",
   "pydantic>=2.7",
   "pyyaml>=6.0",
+  "tokenizers>=0.19,<1",  # 1.0 replaced the functions that count tokens.
 ]
 training = [
   "accelerate>=1.0,<2",
@@ -35,6 +52,10 @@ trl = [
   "transformers>=4.50,<6",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Imkumar80/llm-data-lab"
+Issues = "https://github.com/Imkumar80/llm-data-lab/issues"
+
 [project.scripts]
 llm-data-lab = "llm_data_lab.cli:main"
 
@@ -43,6 +64,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "llm_data_lab.trajectories" = ["*.yaml"]
+"llm_data_lab.studio" = ["example.jsonl", "static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -50,7 +72,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 include = ["src/**/*.py", "tests/**/*.py", "examples/**/*.py"]
 
 [tool.ruff.lint]

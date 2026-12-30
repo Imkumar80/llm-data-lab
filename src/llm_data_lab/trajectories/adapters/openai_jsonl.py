@@ -303,6 +303,32 @@ class OpenAIJsonlAdapter:
     def iter_trajectories(
         self, path: str | Path, on_error: Callable[[str], None] | None = None
     ) -> Iterator[tuple[int, Trajectory]]:
+        for record_number, place, record in self.iter_records(path, on_error):
+            try:
+                trajectory = self.convert(record_number, place, record)
+            except (TypeError, ValueError) as exc:
+                if on_error is None:
+                    raise
+                on_error(str(exc))
+                continue
+            yield record_number, trajectory
+
+    def convert(self, record_number: int, place: str, record: Any) -> Trajectory:
+        """Convert one item from ``iter_records``; errors name ``place``."""
+        try:
+            if isinstance(record, bytes):
+                record = _parse_line(record, record_number)
+            if not isinstance(record, dict):
+                raise TypeError(f"Record {record_number}: must be a JSON object")
+            return _convert_checked(record, record_number)
+        except (TypeError, ValueError) as exc:
+            message = str(exc).replace(f"Record {record_number}", place, 1)
+            raise type(exc)(message) from None
+
+    def iter_records(
+        self, path: str | Path, on_error: Callable[[str], None] | None = None
+    ) -> Iterator[tuple[int, str, Any]]:
+        """Yield ``(record_number, place, record)`` without converting anything."""
         path = Path(path)
         documents: Iterator[tuple[str, Any]] | None = None
         if path.is_dir():
@@ -313,30 +339,14 @@ class OpenAIJsonlAdapter:
                 documents = ((f"Record {n}", row) for n, row in enumerate(rows, 1))
         if documents is not None:
             for record_number, (place, row) in enumerate(documents, 1):
-                try:
-                    if not isinstance(row, dict):
-                        raise TypeError(f"Record {record_number}: must be a JSON object")
-                    trajectory = _convert_checked(row, record_number)
-                except (TypeError, ValueError) as exc:
-                    message = str(exc).replace(f"Record {record_number}", place, 1)
-                    if on_error is None:
-                        raise type(exc)(message) from None
-                    on_error(message)
-                    continue
-                yield record_number, trajectory
+                yield record_number, place, row
             return
         if on_error is None:
             for record_number, row in enumerate(read_jsonl(path), 1):
-                yield record_number, _convert_checked(row, record_number)
+                yield record_number, f"Record {record_number}", row
             return
         # Read bytes, so that one badly encoded line does not end the whole file.
         with path.open("rb") as handle:
             for record_number, line in enumerate(handle, 1):
-                if not line.strip():
-                    continue
-                try:
-                    trajectory = _convert_checked(_parse_line(line, record_number), record_number)
-                except (TypeError, ValueError) as exc:
-                    on_error(str(exc))
-                    continue
-                yield record_number, trajectory
+                if line.strip():
+                    yield record_number, f"Record {record_number}", line
