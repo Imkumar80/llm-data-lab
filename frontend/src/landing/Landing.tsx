@@ -1,3 +1,5 @@
+import filmFile from "../assets/film.mp4";
+import filmPoster from "../assets/film.webp";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ARMS, DIFFS } from "../data/benchmark";
 import { EMAIL } from "../data/contact";
@@ -134,13 +136,29 @@ function Choices({ label, items, picked, onPick, className = "", on, off }: { la
 
 const START: [string, string][] = [["Install", `uv tool install "llm-data-lab[trajectories] @ ${REPO}/archive/refs/heads/main.zip"`], ["In the browser", "llm-data-lab studio"], ["In the terminal", "llm-data-lab prepare logs.jsonl -o training_data"]];
 
+function Film() {
+  const box = useRef<HTMLDialogElement>(null), film = useRef<HTMLVideoElement>(null);
+  return (
+    <>
+      <button type="button" onClick={() => { box.current?.showModal(); void film.current?.play(); }} className="mt-4 inline-flex min-h-11 items-center gap-3 border-2 border-white px-4 text-[15px] font-bold hover:bg-white hover:text-klein">
+        <svg viewBox="0 0 12 14" className="h-3.5 w-3" aria-hidden="true"><path d="M0 0l12 7-12 7z" fill="currentColor" /></svg>Watch the video, 42 seconds
+      </button>
+      <dialog ref={box} aria-label="Video about LLM Data Lab" onClose={() => film.current?.pause()} onClick={(e) => e.target === box.current && box.current.close()} className="m-auto w-[min(94vw,160svh)] max-w-none bg-night p-0 text-bone backdrop:bg-night/80">
+        <video ref={film} src={filmFile} poster={filmPoster} controls muted playsInline preload="none" className="block aspect-video w-full" />
+        <button type="button" onClick={() => box.current?.close()} className="min-h-11 w-full bg-lime font-bold text-night">Close</button>
+      </dialog>
+    </>
+  );
+}
+
 function Start() {
   const [picked, setPicked] = useState(0);
   return (
-    <div className="mt-9">
+    <div className="mt-7">
       <Choices label="Get started" items={START.map(([name]) => name)} picked={picked} onPick={setPicked} className="justify-center" on="bg-white text-klein" off="hover:bg-white/15" />
       <Command text={START[picked][1]} className="mx-auto mt-3 lg:max-w-3xl" />
       <p className="mt-3 text-[15px]">{picked === 0 ? <>Needs <a className="underline underline-offset-4" href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, or <a className="underline underline-offset-4" href={`${REPO}#quickstart`}>use pip</a>. Python 3.11 or newer.</> : "Runs on your computer. Your logs stay there."}</p>
+      <Film />
     </div>
   );
 }
@@ -290,7 +308,7 @@ export default function Landing() {
           dev results — dec 2026
         </a>
         <div className="my-auto text-center">
-          <h1 className="huge text-[clamp(4.5rem,min(17vw,24svh),15rem)]">LLM<br /><i>Data Lab.</i></h1>
+          <h1 className="huge text-[clamp(4.5rem,min(17vw,22svh),15rem)]">LLM<br /><i>Data Lab.</i></h1>
           <p className="mx-auto mt-8 max-w-lg text-lg leading-snug sm:text-xl">Turns AI-agent logs into SFT and DPO training files, checks them, and tells you why each record was left out.</p>
           <Start />
         </div>
