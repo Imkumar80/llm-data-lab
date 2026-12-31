@@ -21,6 +21,7 @@ llm-data-lab studio
 ```
 
 <p align="center">
+  <a href="https://imkumar80.github.io/llm-data-lab/"><b>Website</b></a> &bull;
   <a href="#what-you-can-do">What you can do</a> &bull;
   <a href="#quickstart">Quickstart</a> &bull;
   <a href="docs/user_guide.md">User guide</a> &bull;
@@ -37,8 +38,8 @@ llm-data-lab studio
 ## What you can do
 
 <p align="center">
-  <a href="docs/assets/video/llm-data-lab.mp4"><img src="docs/assets/video/poster.webp" alt="Watch the 42-second video" width="720"></a><br>
-  <a href="docs/assets/video/llm-data-lab.mp4">Watch the video</a> (42 seconds, no sound)
+  <img src="docs/assets/video/llm-data-lab.gif" alt="A 42-second tour: 1,242 real records sorted by what happened to them, then the studio opening a log, showing where every record went, finding a broken run and checking token limits." width="720"><br>
+  <a href="https://github.com/Imkumar80/llm-data-lab/raw/main/docs/assets/video/llm-data-lab.mp4">Download the sharper video</a>
 </p>
 
 These are recordings of the studio, with its made-up example.
